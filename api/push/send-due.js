@@ -16,7 +16,8 @@ module.exports = async function handler(req, res) {
   let sent = 0, pruned = 0, failed = 0;
   let webpush = null;
   if (!dryRun) {
-    webpush = require("web-push");
+    // web-push v4 is ESM-only (named exports, no default): dynamic import.
+    webpush = await import("web-push");
     webpush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
   }
   for (const record of records) {
