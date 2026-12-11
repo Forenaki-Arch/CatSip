@@ -581,8 +581,7 @@
       : '<p class="muted">Profilo non impostato.</p>';
     $("#goal-override").value = S.goalMl();
     $("#btn-sound").textContent = st.settings.sound ? "🔊 Suoni: on" : "🔇 Suoni: off";
-    var rb = $("#btn-reminder");
-    if (rb) rb.textContent = st.settings.reminder ? "⏰ Promemoria smart: on" : "⏰ Promemoria smart: off";
+    renderNotify();
     renderPartner();
   }
   function renderStudioPanel() {
@@ -697,6 +696,7 @@
       toast(m === 100 ? "🏆 100%! Obiettivo raggiunto, +1 token gacha 🎟️" : "🎉 Traguardo " + m + "%!");
     });
     renderHome(); renderGacha(); renderShop(); updateStudioPreview(false); syncHeight();
+    if (window.CatSipNotify) window.CatSipNotify.refresh();
   }
   $$("[data-add]").forEach(function (b) {
     b.addEventListener("click", function () { if (guard("add:" + b.dataset.add, 300)) applyWater(S.addWater(Number(b.dataset.add))); });
@@ -819,16 +819,124 @@
     document.body.classList.toggle("reduced-motion", st.settings.reducedMotion);
     toast(st.settings.reducedMotion ? "Animazioni ridotte." : "Animazioni complete."); syncHeight(false);
   });
-  $("#btn-reminder").addEventListener("click", function () {
-    st.settings.reminder = !st.settings.reminder; S.save();
-    if (st.settings.reminder && "Notification" in window && Notification.permission === "default") {
-      Notification.requestPermission().catch(function () {});
+  /* ---------- promemoria acqua (notifiche PWA) ---------- */
+  var N = window.CatSipNotify;
+  function notifySnapshot() {
+    return {
+      date: S.today(), ml: st.day.ml, goal: S.goalMl(),
+      lastDrinkAt: st.lastDrinkAt || 0,
+      reminders: Object.assign({}, st.settings.reminders)
+    };
+  }
+  function hourOptions(sel) {
+    var out = "";
+    for (var h = 0; h < 24; h++)
+      out += '<option value="' + h + '"' + (h === sel ? " selected" : "") + ">" +
+        (h < 10 ? "0" : "") + h + ":00</option>";
+    return out;
+  }
+  function renderNotify() {
+    var box = $("#notify-box");
+    if (!box || !N) return;
+    var cfg = st.settings.reminders, perm = N.permission();
+    var ios = N.isIOS(), standalone = N.isStandalone();
+    var status, cls;
+    if (perm === "unsupported") { status = "Notifiche non supportate da questo browser"; cls = "bad"; }
+    else if (ios && !standalone) { status = "Su iPhone serve prima installare CatSip"; cls = "warn"; }
+    else if (perm === "granted") { status = cfg.enabled ? "Promemoria attivi 🔔" : "Permesso concesso, promemoria spenti"; cls = cfg.enabled ? "ok" : "warn"; }
+    else if (perm === "denied") { status = "Notifiche bloccate nelle impostazioni del telefono"; cls = "bad"; }
+    else { status = "Permesso notifiche da chiedere"; cls = "warn"; }
+    var intervals = [[30, "Ogni 30 minuti"], [60, "Ogni ora"], [90, "Ogni ora e mezza"],
+      [120, "Ogni 2 ore"], [180, "Ogni 3 ore"]];
+    box.innerHTML =
+      '<div class="notify-status ' + cls + '"><span class="dot"></span>' + status + "</div>" +
+      '<p class="muted small">Ti ricordo di bere durante la giornata, con azione rapida “+250 ml” ' +
+      "direttamente dalla notifica. Niente promemoria se hai già raggiunto l'obiettivo.</p>" +
+      '<div class="row wrap">' +
+      (cfg.enabled
+        ? '<button class="btn" id="notify-off">🔕 Disattiva promemoria</button>'
+        : '<button class="btn primary" id="notify-on">🔔 Attiva promemoria</button>') +
+      '<button class="btn ghost" id="notify-test">Invia notifica di prova</button></div>' +
+      '<div class="notify-grid">' +
+      '<label class="field">Frequenza<select id="notify-interval">' +
+      intervals.map(function (o) {
+        return '<option value="' + o[0] + '"' + (o[0] === cfg.intervalMin ? " selected" : "") + ">" + o[1] + "</option>";
+      }).join("") + "</select></label>" +
+      '<label class="field">Dalle<select id="notify-start">' + hourOptions(cfg.startHour) + "</select></label>" +
+      '<label class="field">Alle<select id="notify-end">' + hourOptions(cfg.endHour) + "</select></label>" +
+      "</div>" +
+      '<label class="notify-check"><input type="checkbox" id="notify-smart"' +
+      (cfg.smartSkip ? " checked" : "") + "> Salta se ho bevuto da poco (smart)</label>" +
+      (ios && !standalone
+        ? '<div class="notify-note">📱 <b>iPhone:</b> le notifiche funzionano solo con CatSip installata ' +
+          "(iOS 16.4+). In Safari tocca <b>Condividi → Aggiungi alla schermata Home</b>, poi apri " +
+          "CatSip dall'icona e attiva i promemoria da lì.</div>"
+        : "") +
+      (!ios && !standalone
+        ? '<div class="notify-note">📱 <b>Android:</b> per promemoria più affidabili installa CatSip ' +
+          "(menu Chrome → <b>Installa app</b> / Aggiungi a schermata Home) e consenti le notifiche.</div>"
+        : "") +
+      (perm === "denied"
+        ? '<div class="notify-note">🚫 Hai bloccato le notifiche: riattivale da ' +
+          "<b>Impostazioni telefono → App → CatSip (o il browser) → Notifiche</b>, poi torna qui.</div>"
+        : "") +
+      '<p class="muted small" style="margin-top:12px">Come funziona: con l\'app aperta o in background ' +
+      "i promemoria arrivano all'intervallo scelto; su Android installata il sistema può svegliare " +
+      "CatSip anche da chiusa (cadenza decisa da Android). Su iPhone, con l'app completamente chiusa, " +
+      "serve un server push: al prossimo avvio ti avviso subito se sei indietro.</p>";
+    function changed() {
+      st.settings.reminder = cfg.enabled; S.save(); N.refresh(); syncHeight(false);
     }
-    toast(st.settings.reminder
-      ? "⏰ Promemoria smart on: ti avviso se resti indietro col ritmo."
-      : "⏰ Promemoria smart off.");
-    renderStudio();
-  });
+    var onBtn = $("#notify-on", box), offBtn = $("#notify-off", box);
+    if (onBtn) onBtn.addEventListener("click", function () {
+      if (!guard("notify-on", 600)) return;
+      N.requestPermission().then(function (result) {
+        if (result === "granted") {
+          cfg.enabled = true; changed();
+          N.registerPeriodicSync();
+          toast("🔔 Promemoria attivi: ci pensano i gatti.");
+          N.showReminder(true);
+        } else if (result === "denied") {
+          toast("🚫 Notifiche bloccate: sbloccale nelle impostazioni del telefono.");
+        } else if (result === "unsupported") {
+          toast(ios && !standalone
+            ? "📱 Installa prima CatSip sulla schermata Home."
+            : "Notifiche non supportate da questo browser.");
+        }
+        renderNotify(); syncHeight(false);
+      });
+    });
+    if (offBtn) offBtn.addEventListener("click", function () {
+      cfg.enabled = false; changed(); N.unregisterPeriodicSync();
+      toast("🔕 Promemoria disattivati."); renderNotify(); syncHeight(false);
+    });
+    $("#notify-test", box).addEventListener("click", function () {
+      if (!guard("notify-test", 800)) return;
+      if (N.permission() === "granted") {
+        N.showReminder(true); toast("📨 Notifica di prova inviata.");
+      } else {
+        N.requestPermission().then(function (result) {
+          if (result === "granted") { N.showReminder(true); toast("📨 Notifica di prova inviata."); }
+          else toast("Prima consenti le notifiche 🔔");
+          renderNotify(); syncHeight(false);
+        });
+      }
+    });
+    $("#notify-interval", box).addEventListener("change", function (e) {
+      cfg.intervalMin = Number(e.target.value); changed();
+      if (cfg.enabled) N.registerPeriodicSync();
+      toast("⏰ Frequenza aggiornata.");
+    });
+    $("#notify-start", box).addEventListener("change", function (e) {
+      cfg.startHour = Number(e.target.value); changed();
+    });
+    $("#notify-end", box).addEventListener("change", function (e) {
+      cfg.endHour = Number(e.target.value); changed();
+    });
+    $("#notify-smart", box).addEventListener("change", function (e) {
+      cfg.smartSkip = !!e.target.checked; changed();
+    });
+  }
   $("#btn-reset").addEventListener("click", function () {
     var m = modal("<h3>Reset dati?</h3><p>Cancella profilo, gatti, punti e progressi salvati in locale.</p>" +
       '<div class="row center"><button class="btn primary" id="reset-yes">Sì, resetta</button>' +
@@ -1004,24 +1112,22 @@
   renderAll(); setPos(0, false);
   requestAnimationFrame(function () { syncHeight(false); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { syncHeight(false); });
-  /* smart reminder: gentle nudge if behind pace (in-app + Notification if granted) */
-  var lastReminder = 0;
-  setInterval(function () {
-    if (!st.settings.reminder || !st.profile || document.hidden) return;
-    var now = new Date(), h = now.getHours();
-    if (h < 9 || h >= 21 || Date.now() - lastReminder < 90 * 60 * 1000) return;
-    var expected = Math.min(100, Math.round((h - 8) / 13 * 100)); // pace 08:00-21:00
-    if (S.pct() < expected - 15) {
-      lastReminder = Date.now();
-      var msg = "💧 Sei al " + S.pct() + "%: un bicchiere d'acqua e i gatti approvano.";
-      toast(msg); beep(780);
-      if ("Notification" in window && Notification.permission === "granted") {
-        try { new Notification("CatSip 🐱💧", { body: msg }); } catch (e) {}
-      }
-    }
-  }, 5 * 60 * 1000);
   if (!st.profile) onboarding();
   if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
-    navigator.serviceWorker.register("sw.js").catch(function () {});
+    navigator.serviceWorker.register("sw.js").then(function () {
+      if (st.settings.reminders.enabled) N.registerPeriodicSync();
+    }).catch(function () {});
   }
+  /* promemoria acqua: scheduler + catch-up + azione +250 ml da notifica */
+  N.init({
+    getSnapshot: notifySnapshot,
+    onAddWater: function (ml) { applyWater(S.addWater(ml)); },
+    onNotified: function (ts) {
+      st.settings.reminders.lastNotifiedAt = ts; S.save(); N.refresh();
+    },
+    toast: toast
+  });
+  N.refresh();
+  // catch-up all'avvio: promemoria maturato mentre l'app era chiusa
+  setTimeout(function () { N.checkAndNotify().then(function () { N.schedule(); }); }, 2500);
 })();

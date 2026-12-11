@@ -233,3 +233,14 @@ body.night{--card:rgba(255,255,255,.055)}
 }
 body.reduced-motion *,body.reduced-motion *::before,body.reduced-motion *::after{
   animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+/* promemoria acqua */
+.notify-status{display:flex;align-items:center;gap:8px;font-weight:700;margin:4px 0 8px}
+.notify-status .dot{width:10px;height:10px;border-radius:50%;background:#8b84a8;flex:none}
+.notify-status.ok .dot{background:#3ddc97;box-shadow:0 0 8px #3ddc97}
+.notify-status.warn .dot{background:#ffd166;box-shadow:0 0 8px #ffd166}
+.notify-status.bad .dot{background:#ff6b8a;box-shadow:0 0 8px #ff6b8a}
+.notify-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.notify-note{background:rgba(255,209,102,.10);border:1px solid rgba(255,209,102,.35);
+  border-radius:14px;padding:10px 12px;font-size:13px;margin-top:12px}
+.notify-check{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:14px;cursor:pointer}
+.notify-check input{width:20px;height:20px;accent-color:#7c5cff;flex:none}

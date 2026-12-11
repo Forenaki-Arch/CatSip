@@ -15,7 +15,10 @@
         hairColor: "#3b2a20", hairHighlight: "none", eyes: "#4a3226", eyeShape: "round",
         lashes: false, outfit: "#7c5cff", outfitStyle: "hoodie", accessory: "none", bottle: "#38e1c6" },
       partner: { linked: false, name: "", code: "", ml: 0, goal: 2000 },
-      settings: { sound: true, reducedMotion: false, reminder: false },
+      settings: { sound: true, reducedMotion: false, reminder: false,
+        reminders: { enabled: false, intervalMin: 60, startHour: 8, endHour: 22,
+          smartSkip: true, lastNotifiedAt: 0 } },
+      lastDrinkAt: 0,
       catNames: {}, badges: {}, counters: { pulls: 0, pets: 0, pokes: 0 },
       history: {}
     };
@@ -37,6 +40,12 @@
       if (!state.owned) state.owned = {}; if (!state.inventory) state.inventory = {};
       if (!Array.isArray(state.activeCats)) state.activeCats = [];
       if (!state.history) state.history = {}; if (!state.catNames) state.catNames = {}; if (!state.badges) state.badges = {};
+      // reminders migration: old boolean settings.reminder -> settings.reminders.*
+      state.settings.reminders = Object.assign({}, base.settings.reminders,
+        (parsed.settings && parsed.settings.reminders) || {});
+      if (parsed.settings && parsed.settings.reminder && !parsed.settings.reminders)
+        state.settings.reminders.enabled = true;
+      if (typeof state.lastDrinkAt !== "number") state.lastDrinkAt = 0;
     }
   } catch (e) { /* corrupted storage -> start fresh */ }
   if (state.day.date !== today()) {
@@ -72,6 +81,7 @@
     var delta = ml - state.day.ml;
     var earned = delta > 0 ? Math.floor(delta / 100) * 10 : 0;
     state.day.ml = ml;
+    if (delta > 0) state.lastDrinkAt = Date.now();
     state.points += earned;
     if (delta > 0) state.xp += Math.floor(delta / 100);
     var hit = [];

@@ -38,8 +38,10 @@ build step. Vercel la serve così com'è. I dati vivono in `localStorage`.
 - **🔥 Streak + calendario 28 giorni + grafico settimanale** degli ultimi 7 giorni.
 - **🏅 16 achievement** (streak, litri totali, collezione, livello Keeper, partner…).
 - **Soprannomi personalizzati** per i gatti trovati (tocca un gatto nell'album).
-- **⏰ Promemoria smart** opzionale: avviso se resti indietro rispetto al ritmo
-  giornaliero (notifica browser se concessa). **Ambience notturna** automatica 21–07.
+- **🔔 Promemoria acqua** configurabili (tab Avatar): frequenza 30 min–3 h, fascia
+  oraria, salto smart se hai bevuto da poco, niente avvisi a obiettivo raggiunto,
+  azione rapida **+250 ml** dalla notifica, notifica di prova. Vedi sezione sotto.
+  **Ambience notturna** automatica 21–07.
 - **Fluidità** — swipe rAF-throttled con direction lock e velocity snap, animazioni
   solo transform/opacity, render incrementali (album/shop costruiti una volta),
   guard anti doppio-tap, altezza pannelli interpolata senza salti.
@@ -63,10 +65,11 @@ CatSip/
 │       ├── cats.js             # catalogo 100 gatti + dati shop
 │       ├── state.js            # stato, localStorage, goal stagionale, punti
 │       ├── ocr.js              # OCR WaterH (regola numero centrale)
+│       ├── notify.js           # promemoria acqua: scheduler, permessi, sync
 │       └── app.js              # UI: tab swipe, room, gacha, shop, studio, partner
 └── public/
     ├── brand/logo.svg          # logo gatto-goccia
-    └── icons/icon.svg          # icona PWA / favicon / apple-touch
+    └── icons/                  # icon.svg + PNG 192/512, badge, apple-touch
 ```
 
 ## 🚀 I 3 comandi
@@ -84,6 +87,38 @@ npx vercel --prod
 #    oppure: vercel.com → Add New Project → importa Forenaki-Arch/CatSip
 #    (Framework Preset: Other, nessuna build command, output = root)
 ```
+
+## 🔔 Promemoria acqua — come funzionano davvero
+
+Impostali in **Avatar → 🔔 Promemoria acqua**: attiva, scegli frequenza
+(30 min / 1 h / 1,5 h / 2 h / 3 h) e fascia oraria (default 08:00–22:00).
+Il permesso viene chiesto solo quando tocchi **Attiva promemoria**.
+Dalla notifica puoi registrare **+250 ml** senza aprire l'app.
+
+Meccanismi, in ordine di affidabilità senza backend:
+
+1. **App aperta o in background** — scheduler interno: promemoria
+   all'intervallo scelto; se eri via, al ritorno arriva subito il catch-up
+   se sei indietro. Salta se hai bevuto da poco (smart) o a obiettivo fatto.
+2. **Android, PWA installata** — *Periodic Background Sync*: il sistema può
+   svegliare CatSip anche da chiusa e far partire la notifica. La cadenza
+   reale la decide Android (spesso più rada dell'intervallo scelto, in base
+   a quanto usi l'app): è un bonus, non un timer garantito.
+3. **iPhone** — le notifiche esistono solo con CatSip **installata sulla
+   schermata Home** (Safari → Condividi → Aggiungi alla schermata Home,
+   iOS 16.4+). Da installata e aperta/in background i promemoria arrivano;
+   con l'app **completamente chiusa** iOS non sveglia una PWA a timer:
+   serve un server Web Push (sotto). Al prossimo avvio, catch-up immediato.
+
+### Web Push vero (opzionale, app chiusa anche su iPhone)
+
+Serve un piccolo backend: genera chiavi VAPID
+(`npx web-push generate-vapid-keys`), mettile in `.env.example` →
+Environment Variables, esponi la chiave pubblica come
+`window.CATSIP_VAPID_PUBLIC_KEY`, salva la subscription restituita da
+`CatSipNotify.subscribePush()` e invia i push dal server. Il service worker
+ha già l'handler `push` con azione +250 ml. Senza server, tutto il resto
+funziona comunque.
 
 ## 🔥 Sync partner reale (opzionale)
 

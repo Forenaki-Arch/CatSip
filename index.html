@@ -8,7 +8,10 @@
 <title>CatSip — Gocce &amp; Fusa</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="public/icons/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="public/icons/icon.svg">
+<link rel="apple-touch-icon" href="public/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="CatSip">
 <link rel="preload" href="assets/css/app.css" as="style">
 <link rel="stylesheet" href="assets/css/app.css">
 </head>
@@ -137,6 +140,10 @@
         <div id="partner-box"></div>
       </div>
       <div class="card glass">
+        <h3>🔔 Promemoria acqua</h3>
+        <div id="notify-box"></div>
+      </div>
+      <div class="card glass">
         <h3>⚙️ Profilo &amp; obiettivo</h3>
         <div id="profile-box"></div>
         <label class="field">Obiettivo manuale (ml)
@@ -146,7 +153,6 @@
         <div class="row wrap">
           <button class="btn ghost" id="btn-sound">🔊 Suoni: on</button>
           <button class="btn ghost" id="btn-motion">🎞️ Riduci animazioni</button>
-          <button class="btn ghost" id="btn-reminder">⏰ Promemoria smart: off</button>
           <button class="btn ghost danger" id="btn-reset">Reset dati</button>
         </div>
       </div>
@@ -169,6 +175,7 @@
 <script src="assets/js/cats.js" defer></script>
 <script src="assets/js/state.js" defer></script>
 <script src="assets/js/ocr.js" defer></script>
+<script src="assets/js/notify.js" defer></script>
 <script src="assets/js/app.js" defer></script>
 </body>
 </html>
