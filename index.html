@@ -57,14 +57,14 @@
           <button class="btn" data-add="250">+250 ml</button>
           <button class="btn" data-add="500">+500 ml</button>
         </div>
-        <label class="field">Totale di oggi (ml) — sovrascrive, non aggiunge
+        <label class="field">Totale bevuto oggi (ml)
           <span class="row"><input id="manual-ml" type="number" min="0" max="10000" inputmode="numeric" placeholder="es. 1450">
           <button class="btn primary" id="btn-manual">Conferma</button></span>
         </label>
         <label class="btn primary big file-btn">📸 Aggiorna da screenshot WaterH
           <input id="ocr-file" type="file" accept="image/*" hidden>
         </label>
-        <p class="muted small">Leggo solo il numero enorme al centro sotto “Today” (ml bevuti). Ignoro goal 2000 ml, % e 32oz.</p>
+        <p class="muted small">Carica uno screenshot WaterH: CatSip legge i ml bevuti oggi e ti chiede conferma prima di aggiornare.</p>
       </div>
       <div class="card glass">
         <h3>🎯 Traguardi di oggi</h3>
@@ -90,7 +90,7 @@
           <button class="btn" id="btn-water-bowl">💧 Riempi ciotola acqua</button>
           <button class="btn" id="btn-play">🧶 Gioca con tutti</button>
         </div>
-        <p class="muted small">Tocca un gatto per accarezzarlo (+2 XP). Il cibo usa l'inventario del negozio.</p>
+        <p class="muted small">Tocca un gatto per accarezzarlo (+2 XP) e riempi le ciotole per tenerli felici.</p>
       </div>
       <div class="card glass"><h3>🐾 Gatti attivi</h3><div id="active-cats" class="chips"></div></div>
     </section>
@@ -105,7 +105,7 @@
           <button class="btn primary big" id="btn-pull">Estrai (1 token)</button>
           <button class="btn" id="btn-buy-token">Compra token · 100 💧</button>
         </div>
-        <p class="muted small">Duplicati → Polvere di Fusa ✨ e stella extra. Obiettivo 100% giornaliero = +1 token.</p>
+        <p class="muted small">Duplicati → Polvere di Fusa ✨ e una stella extra. Obiettivo giornaliero completato = +1 token 🎟️</p>
       </div>
       <div class="card glass">
         <h3>📖 Album <span id="album-count" class="muted"></span></h3>

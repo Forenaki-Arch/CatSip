@@ -191,10 +191,13 @@
       '<path d="M50 73 q10 9 20 0" stroke="#8a4b3a" stroke-width="3.2" fill="none" stroke-linecap="round"/>' +
       '<circle cx="37" cy="69" r="5.5" fill="rgba(255,143,178,.55)"/><circle cx="83" cy="69" r="5.5" fill="rgba(255,143,178,.55)"/>' + acc +
       '<path d="M34 104 q-12 22 -6 40" stroke="' + av.skin + '" stroke-width="10" fill="none" stroke-linecap="round"/>' +
-      '<path d="M86 128 q-16 4 -18 20" stroke="' + av.skin + '" stroke-width="10" fill="none" stroke-linecap="round"/>' +
-      '<rect x="88" y="118" width="17" height="36" rx="8" fill="' + av.bottle + '"/>' +
-      '<rect x="91" y="130" width="11" height="18" rx="5" fill="rgba(255,255,255,.45)"/>' +
-      '<rect x="92" y="109" width="9" height="11" rx="3" fill="#241d33"/>' +
+      '<path d="M84 106 q14 10 13 30" stroke="' + av.skin + '" stroke-width="10" fill="none" stroke-linecap="round"/>' +
+      '<rect x="88" y="116" width="18" height="40" rx="9" fill="' + av.bottle + '"/>' +
+      '<path d="M88 132 q9 6 18 0 v15 q0 9 -9 9 q-9 0 -9 -9Z" fill="rgba(43,127,255,.55)"/>' +
+      '<rect x="91.5" y="121" width="4" height="27" rx="2" fill="rgba(255,255,255,.65)"/>' +
+      '<rect x="92" y="106" width="10" height="12" rx="3.5" fill="#241d33"/>' +
+      '<rect x="94" y="102" width="6" height="6" rx="2" fill="#4cc9f0"/>' +
+      '<circle cx="97" cy="138" r="6.5" fill="' + av.skin + '"/>' +
       '<ellipse cx="46" cy="184" rx="11" ry="6" fill="#241d33"/><ellipse cx="74" cy="184" rx="11" ry="6" fill="#241d33"/></svg>';
   }
   /* ---------- modal ---------- */
@@ -578,7 +581,7 @@
     $("#profile-box").innerHTML = p
       ? "<p><b>" + esc(p.name) + "</b> · " + p.age + " anni · " + p.weight + " kg · " + p.height + " cm<br>" +
         "Obiettivo: <b>" + p.goal + " ml</b> (stagionale) · Livello Keeper " + S.level() + " · " + st.xp + " XP</p>"
-      : '<p class="muted">Profilo non impostato.</p>';
+      : '<p class="muted">Completa il profilo per un obiettivo su misura.</p>';
     $("#goal-override").value = S.goalMl();
     $("#btn-sound").textContent = st.settings.sound ? "🔊 Suoni: on" : "🔇 Suoni: off";
     renderNotify();
@@ -727,7 +730,7 @@
         (note ? "<p class='muted'>" + esc(note) + "</p>" : "<p>Rilevati <b>" + ml + " ml</b> bevuti oggi. Confermi?</p>") +
         '<label class="field">ml totali di oggi (correggi se serve)' +
         '<input id="ocr-ml" type="number" min="0" max="10000" value="' + esc(ml) + '"></label>' +
-        '<p class="muted small">Sovrascrive il totale: punti solo sulla differenza positiva. Goal 2000 ml, % e 32oz ignorati.</p>' +
+        '<p class="muted small">Aggiorna il totale di oggi: i punti crescono solo con i nuovi ml bevuti.</p>' +
         '<div class="row center" style="margin-top:12px"><button class="btn primary" id="ocr-yes">Conferma</button>' +
         '<button class="btn ghost" id="ocr-no">Annulla</button></div>');
       $("#ocr-no", mm).addEventListener("click", closeModal);
@@ -824,6 +827,7 @@
   function notifySnapshot() {
     return {
       date: S.today(), ml: st.day.ml, goal: S.goalMl(),
+      name: st.profile ? st.profile.name : "",
       lastDrinkAt: st.lastDrinkAt || 0,
       reminders: Object.assign({}, st.settings.reminders)
     };
@@ -846,17 +850,28 @@
     else if (perm === "granted") { status = cfg.enabled ? "Promemoria attivi 🔔" : "Permesso concesso, promemoria spenti"; cls = cfg.enabled ? "ok" : "warn"; }
     else if (perm === "denied") { status = "Notifiche bloccate nelle impostazioni del telefono"; cls = "bad"; }
     else { status = "Permesso notifiche da chiedere"; cls = "warn"; }
+    var pushSt = N.pushStatus ? N.pushStatus() : "unknown";
+    var pushLine = pushSt === "registered"
+      ? "🔔 Notifiche ad app chiusa attive."
+      : pushSt === "not-configured"
+        ? "🔔 Promemoria attivi con app aperta o in background."
+        : pushSt === "unsupported"
+          ? "🔔 Promemoria attivi con app aperta o in background."
+          : "🔔 Le notifiche ad app chiusa si attivano con i promemoria.";
     var intervals = [[30, "Ogni 30 minuti"], [60, "Ogni ora"], [90, "Ogni ora e mezza"],
       [120, "Ogni 2 ore"], [180, "Ogni 3 ore"]];
     box.innerHTML =
       '<div class="notify-status ' + cls + '"><span class="dot"></span>' + status + "</div>" +
+      '<p class="muted small">' + pushLine + "</p>" +
       '<p class="muted small">Ti ricordo di bere durante la giornata, con azione rapida “+250 ml” ' +
       "direttamente dalla notifica. Niente promemoria se hai già raggiunto l'obiettivo.</p>" +
       '<div class="row wrap">' +
       (cfg.enabled
         ? '<button class="btn" id="notify-off">🔕 Disattiva promemoria</button>'
         : '<button class="btn primary" id="notify-on">🔔 Attiva promemoria</button>') +
-      '<button class="btn ghost" id="notify-test">Invia notifica di prova</button></div>' +
+      '<button class="btn ghost" id="notify-test">' +
+      (pushSt === "registered" ? "Prova notifica ad app chiusa" : "Invia notifica di prova") +
+      "</button></div>" +
       '<div class="notify-grid">' +
       '<label class="field">Frequenza<select id="notify-interval">' +
       intervals.map(function (o) {
@@ -880,10 +895,10 @@
         ? '<div class="notify-note">🚫 Hai bloccato le notifiche: riattivale da ' +
           "<b>Impostazioni telefono → App → CatSip (o il browser) → Notifiche</b>, poi torna qui.</div>"
         : "") +
-      '<p class="muted small" style="margin-top:12px">Come funziona: con l\'app aperta o in background ' +
-      "i promemoria arrivano all'intervallo scelto; su Android installata il sistema può svegliare " +
-      "CatSip anche da chiusa (cadenza decisa da Android). Su iPhone, con l'app completamente chiusa, " +
-      "serve un server push: al prossimo avvio ti avviso subito se sei indietro.</p>";
+      '<p class="muted small" style="margin-top:12px">Come funziona: con le notifiche ad app chiusa attive ' +
+      "i promemoria arrivano anche ad app completamente chiusa, su Android e su iPhone con CatSip " +
+      "installata sulla schermata Home (iOS 16.4+), solo nella fascia oraria scelta e mai a obiettivo " +
+      "raggiunto.</p>";
     function changed() {
       st.settings.reminder = cfg.enabled; S.save(); N.refresh(); syncHeight(false);
     }
@@ -894,6 +909,7 @@
         if (result === "granted") {
           cfg.enabled = true; changed();
           N.registerPeriodicSync();
+          N.subscribePush().then(function () { renderNotify(); syncHeight(false); });
           toast("🔔 Promemoria attivi: ci pensano i gatti.");
           N.showReminder(true);
         } else if (result === "denied") {
@@ -907,12 +923,17 @@
       });
     });
     if (offBtn) offBtn.addEventListener("click", function () {
-      cfg.enabled = false; changed(); N.unregisterPeriodicSync();
+      cfg.enabled = false; changed(); N.unregisterPeriodicSync(); N.unsubscribePush();
       toast("🔕 Promemoria disattivati."); renderNotify(); syncHeight(false);
     });
     $("#notify-test", box).addEventListener("click", function () {
       if (!guard("notify-test", 800)) return;
-      if (N.permission() === "granted") {
+      if (N.pushActive && N.pushActive()) {
+        N.testPush().then(function (r) {
+          toast(r.ok ? "📨 Notifica di prova in arrivo." : "Prova non riuscita, invio una notifica locale.");
+          if (!r.ok) N.showReminder(true);
+        });
+      } else if (N.permission() === "granted") {
         N.showReminder(true); toast("📨 Notifica di prova inviata.");
       } else {
         N.requestPermission().then(function (result) {
@@ -938,7 +959,7 @@
     });
   }
   $("#btn-reset").addEventListener("click", function () {
-    var m = modal("<h3>Reset dati?</h3><p>Cancella profilo, gatti, punti e progressi salvati in locale.</p>" +
+    var m = modal("<h3>Reset dati?</h3><p>Cancella profilo, gatti, punti e progressi su questo dispositivo.</p>" +
       '<div class="row center"><button class="btn primary" id="reset-yes">Sì, resetta</button>' +
       '<button class="btn ghost" id="reset-no">Annulla</button></div>');
     $("#reset-no", m).addEventListener("click", closeModal);
@@ -1128,6 +1149,8 @@
     toast: toast
   });
   N.refresh();
+  if (st.settings.reminders.enabled && N.permission() === "granted")
+    N.subscribePush().then(function () { renderNotify(); });
   // catch-up all'avvio: promemoria maturato mentre l'app era chiusa
   setTimeout(function () { N.checkAndNotify().then(function () { N.schedule(); }); }, 2500);
 })();

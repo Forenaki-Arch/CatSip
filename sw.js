@@ -2,7 +2,7 @@
    Notifiche: showNotification via pagina, Periodic Background Sync
    (Chrome/Android installata) e handler push (richiede server VAPID). */
 try { importScripts("assets/js/icons-data.js"); } catch (e) { self.CATSIP_ICONS = {}; }
-var CACHE = "catsip-v3";
+var CACHE = "catsip-v4";
 var STATE_CACHE = "catsip-state-v1"; // mirror impostazioni/progressi, mai cancellare
 var STATE_KEY = "/__catsip_reminder_state__";
 var ASSETS = [
@@ -125,14 +125,15 @@ self.addEventListener("periodicsync", function (e) {
     return writeMirror(snap).then(function () { return showWaterNotification(snap); });
   }));
 });
-/* Web Push (futuro server VAPID): payload JSON {title,body} o testo */
+/* Web Push vero (server Vercel + VAPID): payload JSON {title,body,url} */
 self.addEventListener("push", function (e) {
-  var title = "CatSip 🐱💧", body = "È ora di un sorso d'acqua 💧";
+  var title = "CatSip 🐱💧", body = "È ora di un sorso d'acqua 💧", url = "./?src=push";
   try {
     if (e.data) {
       var data = e.data.json();
       if (data.title) title = data.title;
       if (data.body) body = data.body;
+      if (data.url) url = data.url;
     }
   } catch (err) {
     try { if (e.data) body = e.data.text() || body; } catch (err2) {}
@@ -144,7 +145,7 @@ self.addEventListener("push", function (e) {
     tag: "catsip-water",
     renotify: true,
     vibrate: [120, 60, 120],
-    data: { url: "./?src=notification" },
+    data: { url: url },
     actions: [
       { action: "add250", title: "+250 ml 💧" },
       { action: "open", title: "Apri CatSip" }
@@ -162,7 +163,8 @@ self.addEventListener("notificationclick", function (e) {
         return client.focus();
       }
     }
-    var url = addMl ? "./?add=" + addMl + "&src=notification" : "./?src=notification";
+    var target = (e.notification.data && e.notification.data.url) || "./?src=notification";
+    var url = addMl ? "./?add=" + addMl + "&src=notification" : target;
     if (clients.openWindow) return clients.openWindow(url);
   }));
 });

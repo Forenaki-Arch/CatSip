@@ -244,3 +244,96 @@ body.reduced-motion *,body.reduced-motion *::before,body.reduced-motion *::after
   border-radius:14px;padding:10px 12px;font-size:13px;margin-top:12px}
 .notify-check{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:14px;cursor:pointer}
 .notify-check input{width:20px;height:20px;accent-color:#7c5cff;flex:none}
+
+/* ---------- graphic polish pass (all tabs) ---------- */
+:root{--radius:24px;--stroke:rgba(255,255,255,.14);--card:rgba(255,255,255,.07)}
+body{line-height:1.45;-webkit-font-smoothing:antialiased}
+.bg-aura{background:
+  radial-gradient(55% 42% at 15% 0%,rgba(124,92,255,.38),transparent 62%),
+  radial-gradient(45% 34% at 92% 12%,rgba(56,225,198,.16),transparent 62%),
+  radial-gradient(65% 50% at 50% 112%,rgba(255,143,178,.16),transparent 62%),
+  linear-gradient(180deg,#1a1438,#100c22)}
+.glass{box-shadow:0 14px 34px rgba(5,2,18,.42),inset 0 1px 0 rgba(255,255,255,.14)}
+.topbar{top:8px;padding:9px 14px;border-radius:22px;background:rgba(26,20,56,.72)}
+.brand strong{font-size:19px;letter-spacing:.2px;line-height:1.1}
+.brand small{font-size:11px;letter-spacing:.4px;text-transform:uppercase}
+.wallet{gap:6px;flex-wrap:nowrap}
+.wallet span{padding:5px 8px;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap;
+  background:rgba(10,6,28,.45)}
+.panel{padding:16px 14px calc(132px + env(safe-area-inset-bottom));gap:16px}
+.card{padding:18px}
+.card h3{font-size:16.5px;font-weight:800;letter-spacing:.2px;margin-bottom:12px;
+  display:flex;align-items:center;gap:7px}
+.card p{margin:8px 0}
+.btn{min-height:44px;padding:10px 16px;font-size:14.5px;border-radius:999px}
+.btn.primary{box-shadow:0 6px 18px rgba(124,92,255,.45),0 4px 0 rgba(0,0,0,.25)}
+.btn.big{min-height:52px;font-size:16px}
+.field{font-weight:600}
+.field input,select,input[type=text],input[type=number]{min-height:46px;border-radius:14px;
+  background:rgba(10,6,28,.45)}
+.field input:focus,select:focus{outline:2px solid rgba(56,225,198,.7);outline-offset:1px;border-color:transparent}
+/* Home */
+.avatars{min-height:0;padding-top:4px}
+.avatar-box{width:158px;position:relative}
+.avatar-box::after{content:"";position:absolute;left:18%;right:18%;bottom:34px;height:14px;
+  background:radial-gradient(50% 50% at 50% 50%,rgba(0,0,0,.45),transparent 70%);z-index:-1}
+.avatar-box.partner{width:116px}
+.avatar-name{font-size:16px;margin-top:2px}
+.avatar-pct{font-size:14px}
+.big-ml{font-size:40px;letter-spacing:-.5px;margin-top:10px}
+.progress{height:16px;background:rgba(10,6,28,.55);box-shadow:inset 0 2px 5px rgba(0,0,0,.5)}
+#pct-label{font-variant-numeric:tabular-nums;min-width:44px;text-align:right}
+.milestone{padding:12px 4px;border-radius:18px;font-size:14px;line-height:1.5}
+.week-chart{height:104px}
+.cal-day{border-radius:12px}
+.badge{border-radius:18px;padding:13px 8px}
+/* Room */
+.room{height:272px;border-radius:20px;
+  background:radial-gradient(80% 55% at 50% 0%,rgba(179,136,255,.28),transparent 60%),
+  linear-gradient(180deg,#2b2158 0 62%,#43306e 62% 100%)}
+.room-cat{width:92px;bottom:30px}
+.bowl{font-size:32px;filter:drop-shadow(0 4px 5px rgba(0,0,0,.4))}
+.bar-row{grid-template-columns:104px 1fr 40px}
+.chip{padding:7px 12px;background:rgba(10,6,28,.4)}
+.chips:empty::after{content:"Ancora vuoto — esplora il negozio e il gacha 🐾";color:var(--muted);font-size:13px}
+/* Gacha / Shop */
+.capsule{font-size:92px}
+.album{gap:9px}
+.album-cell{border-radius:16px;background:rgba(10,6,28,.4)}
+.shop-grid{gap:12px}
+.shop-item{border-radius:20px;padding:14px;background:rgba(10,6,28,.38)}
+.shop-item .ico{font-size:36px;line-height:1.15}
+.shop-item b{font-size:15px}
+.shop-item .btn{margin-top:8px;width:100%}
+/* Studio */
+.studio-stage{border-radius:22px;padding:20px 12px 14px}
+.studio-main{width:min(216px,60vw)}
+.cat-tab{min-height:42px}
+.swatch{width:40px;height:40px}
+.chip-btn{min-height:40px}
+/* Tab bar: solid dark glass, subtle violet pill (no bright blue band) */
+#tabbar{background:rgba(22,16,48,.88);border:1px solid rgba(255,255,255,.13);
+  box-shadow:0 16px 38px rgba(4,1,16,.6),inset 0 1px 0 rgba(255,255,255,.12);
+  border-radius:28px;padding:7px;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}
+#tab-pill{top:7px;bottom:7px;left:7px;width:calc((100% - 14px)/5);border-radius:21px;
+  background:linear-gradient(150deg,rgba(124,92,255,.55),rgba(124,92,255,.28));
+  border:1px solid rgba(179,136,255,.45);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 4px 14px rgba(124,92,255,.35)}
+.tab{font-size:11.5px;padding:6px 0 5px;gap:3px;color:#a79fd0}
+.tab-ico{font-size:21px;line-height:1.1}
+.modal{border-radius:26px;padding:24px 20px;background:rgba(30,23,64,.92)}
+.modal h3{margin:0 0 10px;font-size:19px}
+#toast-root{bottom:calc(104px + env(safe-area-inset-bottom))}
+.toast{font-size:14px;max-width:92vw}
+.notify-note{border-radius:16px;line-height:1.5}
+@media(max-width:400px){
+  .brand small{display:none}
+  .wallet span{padding:4px 7px;font-size:12px}
+  .topbar{padding:8px 11px}
+  .panel{padding-left:11px;padding-right:11px}
+  .card{padding:15px}
+  .big-ml{font-size:34px}
+  .avatar-box{width:140px}.avatar-box.partner{width:104px}
+  .shop-grid{grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}
+  .notify-grid{grid-template-columns:1fr}
+}

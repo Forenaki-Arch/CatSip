@@ -4,7 +4,7 @@
    2) Scheduler in-app (app aperta o tab in background) + catch-up al ritorno
    3) Periodic Background Sync (Chrome/Android, PWA installata) con mirror
       dello stato in Cache Storage letto dal service worker
-   4) Web Push vero: richiede un server con VAPID (stub guardato, vedi README) */
+   4) Web Push vero via backend Vercel (api/push/*): app chiusa, Android + iPhone */
 (function () {
   "use strict";
 
@@ -135,6 +135,8 @@
     });
     if (!decision.notify) return Promise.resolve(false);
     if (permission() !== "granted") return Promise.resolve(false);
+    // push server attivo + app nascosta: ci pensa il server, niente doppioni
+    if (pushActive() && document.hidden) return Promise.resolve(false);
     return showReminder(false).then(function (ok) {
       if (ok && hooks.onNotified) hooks.onNotified(Date.now());
       return ok;
@@ -183,29 +185,126 @@
     }).catch(function () {});
   }
 
-  /* Web Push vero (app chiusa, anche iOS): richiede server + chiavi VAPID.
-     Stub guardato: senza window.CATSIP_VAPID_PUBLIC_KEY non fa nulla. */
-  function subscribePush() {
-    var key = window.CATSIP_VAPID_PUBLIC_KEY;
-    if (!key) return Promise.resolve({ ok: false, reason: "no-vapid-key" });
-    if (!("serviceWorker" in navigator) || !("PushManager" in window))
-      return Promise.resolve({ ok: false, reason: "unsupported" });
-    function urlB64ToUint8(base64) {
-      var pad = "=".repeat((4 - base64.length % 4) % 4);
-      var raw = atob((base64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
-      var arr = new Uint8Array(raw.length);
-      for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
-      return arr;
-    }
-    return navigator.serviceWorker.ready.then(function (reg) {
-      return reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlB64ToUint8(key)
+  /* ---------- Web Push vero (app chiusa, Android + iPhone installata) ----------
+     Backend Vercel: /api/push/config|subscribe|state|test|send-due.
+     Se il server non è configurato, tutto degrada ai promemoria locali. */
+  var pushState = { status: "unknown", endpoint: null, lastSyncAt: 0 };
+  // status: unknown|registered|not-configured|unsupported|error|unregistered
+  function urlB64ToUint8(base64) {
+    var pad = "=".repeat((4 - base64.length % 4) % 4);
+    var raw = atob((base64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+    var arr = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+    return arr;
+  }
+  function pushSupported() {
+    return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  }
+  function statePayload() {
+    var snap = snapshot() || {};
+    var cfg = snap.reminders || {};
+    return {
+      enabled: !!cfg.enabled, intervalMin: cfg.intervalMin || 60,
+      startHour: cfg.startHour == null ? 8 : cfg.startHour,
+      endHour: cfg.endHour == null ? 22 : cfg.endHour,
+      smartSkip: cfg.smartSkip !== false,
+      timezone: (Intl.DateTimeFormat().resolvedOptions() || {}).timeZone || "Europe/Lisbon",
+      goal: snap.goal || 2000, todayMl: snap.ml || 0, date: snap.date || null,
+      lastDrinkAt: snap.lastDrinkAt || 0, name: snap.name || ""
+    };
+  }
+  function apiJson(path, options) {
+    return fetch(path, Object.assign({ headers: { "Content-Type": "application/json" } }, options || {}))
+      .then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (data) {
+          return { status: res.status, data: data };
+        });
       });
-    }).then(function (sub) {
-      return { ok: true, subscription: sub.toJSON() };
+  }
+  function subscribePush() {
+    if (!pushSupported()) { pushState.status = "unsupported"; return Promise.resolve({ ok: false, reason: "unsupported" }); }
+    if (permission() !== "granted") return Promise.resolve({ ok: false, reason: "no-permission" });
+    return apiJson("api/push/config").then(function (cfgRes) {
+      if (cfgRes.status !== 200 || !cfgRes.data.vapidPublicKey) {
+        pushState.status = "not-configured";
+        return { ok: false, reason: "server-not-configured" };
+      }
+      return navigator.serviceWorker.ready.then(function (reg) {
+        return reg.pushManager.getSubscription().then(function (existing) {
+          return existing || reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: urlB64ToUint8(cfgRes.data.vapidPublicKey)
+          });
+        });
+      }).then(function (sub) {
+        pushState.endpoint = sub.endpoint;
+        return apiJson("api/push/subscribe", {
+          method: "POST",
+          body: JSON.stringify({ subscription: sub.toJSON(), state: statePayload() })
+        }).then(function (res) {
+          if (res.status === 200 && res.data.ok) {
+            pushState.status = "registered"; pushState.lastSyncAt = Date.now();
+            return { ok: true, subscription: sub.toJSON() };
+          }
+          pushState.status = res.status === 503 ? "not-configured" : "error";
+          return { ok: false, reason: res.data.error || ("http-" + res.status) };
+        });
+      });
+    }).catch(function (e) {
+      pushState.status = "error";
+      return { ok: false, reason: String(e && e.message || e) };
+    });
+  }
+  var syncTimer = null;
+  function syncPushState() { // debounced: bevuta / impostazioni / obiettivo
+    if (pushState.status !== "registered" || !pushState.endpoint) return Promise.resolve(false);
+    if (syncTimer) clearTimeout(syncTimer);
+    return new Promise(function (resolve) {
+      syncTimer = setTimeout(function () {
+        var snap = snapshot() || {};
+        apiJson("api/push/state", {
+          method: "POST",
+          body: JSON.stringify({
+            endpoint: pushState.endpoint, state: statePayload(),
+            lastNotifiedAt: (snap.reminders && snap.reminders.lastNotifiedAt) || 0
+          })
+        }).then(function (res) {
+          if (res.status === 404) { // server ha perso la registrazione: ri-registra
+            pushState.status = "unknown";
+            subscribePush().then(function (r) { resolve(!!r.ok); });
+            return;
+          }
+          pushState.lastSyncAt = Date.now();
+          resolve(res.status === 200);
+        }).catch(function () { resolve(false); });
+      }, 800);
+    });
+  }
+  function unsubscribePush() {
+    var endpoint = pushState.endpoint;
+    pushState.status = "unregistered"; pushState.endpoint = null;
+    var local = Promise.resolve();
+    if (pushSupported()) {
+      local = navigator.serviceWorker.ready.then(function (reg) {
+        return reg.pushManager.getSubscription();
+      }).then(function (sub) { if (sub) return sub.unsubscribe(); }).catch(function () {});
+    }
+    var remote = endpoint
+      ? apiJson("api/push/subscribe", { method: "DELETE", body: JSON.stringify({ endpoint: endpoint }) }).catch(function () {})
+      : Promise.resolve();
+    return Promise.all([local, remote]).then(function () { return { ok: true }; });
+  }
+  function testPush() {
+    if (pushState.status !== "registered" || !pushState.endpoint)
+      return Promise.resolve({ ok: false, reason: pushState.status });
+    return apiJson("api/push/test", {
+      method: "POST", body: JSON.stringify({ endpoint: pushState.endpoint })
+    }).then(function (res) {
+      return { ok: res.status === 200 && !!res.data.ok, reason: res.data.error || null };
     }).catch(function (e) { return { ok: false, reason: String(e && e.message || e) }; });
   }
+  function pushStatus() { return pushState.status; }
+  function pushActive() { return pushState.status === "registered"; }
 
   function requestPermission() {
     if (!("Notification" in window)) return Promise.resolve("unsupported");
@@ -254,6 +353,7 @@
     var snap = snapshot();
     if (snap) mirrorState(snap);
     schedule();
+    syncPushState();
   }
 
   window.CatSipNotify = {
@@ -264,6 +364,8 @@
     checkAndNotify: checkAndNotify, schedule: schedule, refresh: refresh,
     mirrorState: mirrorState, registerPeriodicSync: registerPeriodicSync,
     unregisterPeriodicSync: unregisterPeriodicSync, subscribePush: subscribePush,
+    unsubscribePush: unsubscribePush, syncPushState: syncPushState,
+    testPush: testPush, pushStatus: pushStatus, pushActive: pushActive, pushSupported: pushSupported,
     init: init, STATE_CACHE: STATE_CACHE, STATE_KEY: STATE_KEY
   };
 })();

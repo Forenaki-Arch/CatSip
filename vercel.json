@@ -33,6 +33,20 @@
         }
       ],
       "source": "/assets/(.*)"
+    },
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
     }
-  ]
+  ],
+  "functions": {
+    "api/push/*.js": {
+      "maxDuration": 30
+    }
+  }
 }
