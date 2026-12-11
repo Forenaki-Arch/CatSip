@@ -2,14 +2,22 @@
   "name": "catsip",
   "version": "1.0.0",
   "private": true,
-  "description": "CatSip — gamified hydration PWA with 100 cats, WaterH OCR and Web Push water reminders",
-  "engines": { "node": ">=18" },
+  "description": "CatSip \u2014 gamified hydration PWA with 100 cats, WaterH OCR and Web Push water reminders",
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "test": "node tests/push.test.js",
-    "dev": "python3 -m http.server 8000"
+    "dev": "python3 -m http.server 8000",
+    "test:ocr": "node tests/ocr.test.js"
   },
   "dependencies": {
     "@vercel/blob": "^2.9.0",
     "web-push": "^4.0.0"
+  },
+  "devDependencies": {
+    "jpeg-js": "^0.4.4",
+    "pngjs": "^7.0.0",
+    "tesseract.js": "^7.0.0"
   }
 }

@@ -210,9 +210,13 @@ CatSip/
 ## 📸 Nota OCR WaterH
 
 Lo screenshot WaterH mostra il totale del giorno come numero enorme al centro
-sotto "Today", senza unità. CatSip seleziona quel numero e scarta obiettivo,
-percentuale, dimensione bottiglia e status bar. Il valore viene sempre
-mostrato per conferma/correzione e aggiorna il totale senza sommarlo.
+sotto "Today", senza unità. CatSip ritaglia la banda centrale (escludendo la
+riga dell'obiettivo), binarizza le cifre blu, ingrandisce e legge il numero
+con tre passaggi OCR votati tra loro — verificato su screenshot reali
+(242 ml e 0 ml letti correttamente a ogni passaggio). Obiettivo, percentuale,
+batteria e orologio non vengono mai restituiti. Il valore è sempre mostrato
+per conferma/correzione, con candidati alternativi toccabili se incerti, e
+aggiorna il totale senza sommarlo. Test: `npm run test:ocr`.
 
 ## 📄 Licenza
 

@@ -2,7 +2,7 @@
    Notifiche: showNotification via pagina, Periodic Background Sync
    (Chrome/Android installata) e handler push (richiede server VAPID). */
 try { importScripts("assets/js/icons-data.js"); } catch (e) { self.CATSIP_ICONS = {}; }
-var CACHE = "catsip-v4";
+var CACHE = "catsip-v5";
 var STATE_CACHE = "catsip-state-v1"; // mirror impostazioni/progressi, mai cancellare
 var STATE_KEY = "/__catsip_reminder_state__";
 var ASSETS = [

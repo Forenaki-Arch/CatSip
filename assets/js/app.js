@@ -747,11 +747,11 @@
       if (previewUrl) setTimeout(function () { URL.revokeObjectURL(previewUrl); }, 400);
     }
     window.CatSipOCR.recognize(file).then(function (res) {
-      ocrBusy = false; finishScan(); confirmOCR(res.ml);
+      ocrBusy = false; finishScan(); confirmOCR(res.ml, null, res);
     }).catch(function (err) {
       ocrBusy = false; finishScan(); confirmOCR("", err.message);
     });
-    function confirmOCR(ml, note) {
+    function confirmOCR(ml, note, res) {
       var delta = ml === "" ? 0 : Number(ml) - st.day.ml;
       var headline, sub;
       if (note) {
@@ -768,11 +768,21 @@
         sub = "È meno del totale attuale (" + st.day.ml + " ml): correggi se serve, poi conferma.";
       }
       var mm = modal("<h3>" + headline + "</h3><p>" + sub + "</p>" +
+        (res && res.candidates && res.candidates.length > 1
+          ? '<div class="row wrap center" style="margin:10px 0">' +
+            res.candidates.slice(0, 3).map(function (c) {
+              return '<button type="button" class="chip-btn ocr-chip" data-ml="' + c.value + '">' +
+                c.value + " ml</button>";
+            }).join("") + "</div>"
+          : "") +
         '<label class="field">Totale bevuto oggi (ml)' +
         '<input id="ocr-ml" type="number" min="0" max="10000" value="' + esc(ml) + '"></label>' +
         '<p class="muted small">I punti crescono solo con i nuovi ml bevuti.</p>' +
         '<div class="row center" style="margin-top:12px"><button class="btn primary" id="ocr-yes">Conferma 💧</button>' +
         '<button class="btn ghost" id="ocr-no">Annulla</button></div>');
+      $$(".ocr-chip", mm).forEach(function (chip) {
+        chip.addEventListener("click", function () { $("#ocr-ml", mm).value = chip.dataset.ml; });
+      });
       $("#ocr-no", mm).addEventListener("click", closeModal);
       $("#ocr-yes", mm).addEventListener("click", function () {
         var v = $("#ocr-ml", mm).value; closeModal();
