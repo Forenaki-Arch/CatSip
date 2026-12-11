@@ -337,3 +337,26 @@ body{line-height:1.45;-webkit-font-smoothing:antialiased}
   .shop-grid{grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}
   .notify-grid{grid-template-columns:1fr}
 }
+
+/* OCR detective scan */
+.scan-stage{position:relative;margin:14px auto;max-width:300px;border-radius:20px;overflow:visible;
+  background:rgba(10,6,28,.5);border:1px solid var(--stroke);padding:10px}
+.scan-img{display:block;width:100%;max-height:340px;object-fit:contain;border-radius:14px;opacity:.92}
+.scan-line{position:absolute;left:14px;right:14px;height:3px;border-radius:99px;top:16px;
+  background:linear-gradient(90deg,transparent,var(--aqua),#fff,var(--aqua),transparent);
+  box-shadow:0 0 16px 3px rgba(56,225,198,.75);animation:scanmove 1.9s ease-in-out infinite alternate}
+@keyframes scanmove{from{top:18px}to{top:calc(100% - 58px)}}
+.scan-cat{position:absolute;bottom:-16px;width:82px;z-index:2;filter:drop-shadow(0 8px 10px rgba(0,0,0,.5))}
+.scan-cat.left{left:-26px;animation:peekL 1.9s ease-in-out infinite alternate}
+.scan-cat.right{right:-26px;animation:peekR 1.9s ease-in-out infinite alternate}
+@keyframes peekL{from{transform:translateY(4px) rotate(-4deg)}to{transform:translateY(-8px) rotate(3deg)}}
+@keyframes peekR{from{transform:translateY(-8px) rotate(4deg)}to{transform:translateY(4px) rotate(-3deg)}}
+.scan-mag{position:absolute;right:16px;top:34px;font-size:34px;z-index:3;
+  animation:magmove 1.9s ease-in-out infinite alternate;filter:drop-shadow(0 6px 8px rgba(0,0,0,.5))}
+@keyframes magmove{from{transform:translate(0,0) rotate(-10deg)}to{transform:translate(-120px,150px) rotate(14deg)}}
+.scan-thought{position:relative;z-index:3;margin:12px auto 2px;width:max-content;max-width:92%;
+  background:rgba(255,255,255,.94);color:#241d33;font-weight:700;font-size:13.5px;
+  padding:8px 14px;border-radius:999px;box-shadow:0 8px 18px rgba(0,0,0,.35);
+  animation:thoughtpop .35s var(--spring)}
+@keyframes thoughtpop{from{transform:scale(.9)}to{transform:scale(1)}}
+@media(max-width:400px){.scan-cat{width:66px}.scan-cat.left{left:-12px}.scan-cat.right{right:-12px}}

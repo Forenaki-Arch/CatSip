@@ -716,27 +716,67 @@
     var file = e.target.files && e.target.files[0];
     e.target.value = "";
     if (!file || ocrBusy) return;
-    if (file.type && file.type.indexOf("image/") !== 0) { toast("⚠️ Seleziona un'immagine (screenshot WaterH)."); return; }
+    if (file.type && file.type.indexOf("image/") !== 0) { toast("⚠️ Scegli uno screenshot WaterH per far investigare i gatti."); return; }
     if (file.size > 15 * 1024 * 1024) { toast("⚠️ Immagine troppo grande (max 15 MB)."); return; }
     ocrBusy = true;
-    var m = modal("<h3>📸 Lettura screenshot WaterH…</h3><p class='muted'>Cerco il numero enorme al centro sotto “Today”.</p>");
+    var previewUrl = "";
+    try { previewUrl = URL.createObjectURL(file); } catch (e) {}
+    var detectives = [D.cats[0], D.cats[57] || D.cats[1]];
+    var thoughts = ["Hmm… dove sono i ml? 🔍", "Sniff sniff… acqua rilevata 💧",
+      "Quel numero è sospetto… 🐾", "Quasi… i baffi vibrano! ✨"];
+    var scanModal = modal(
+      "<h3>🔍 Detecting water…</h3>" +
+      '<div class="scan-stage">' +
+        (previewUrl ? '<img class="scan-img" src="' + previewUrl + '" alt="Screenshot WaterH">' : "") +
+        '<div class="scan-line" aria-hidden="true"></div>' +
+        '<div class="scan-cat left">' + catSVG(detectives[0]) + "</div>" +
+        '<div class="scan-cat right">' + catSVG(detectives[1]) + "</div>" +
+        '<div class="scan-mag" aria-hidden="true">🔍</div>' +
+        '<div class="scan-thought" id="scan-thought">' + thoughts[0] + "</div>" +
+      "</div>" +
+      '<p class="muted">I gatti stanno investigando il tuo screenshot…</p>',
+      { sticky: true });
+    var thoughtIdx = 0;
+    var thoughtTimer = setInterval(function () {
+      thoughtIdx = (thoughtIdx + 1) % thoughts.length;
+      var el = $("#scan-thought", scanModal);
+      if (el) el.textContent = thoughts[thoughtIdx];
+    }, 1400);
+    function finishScan() {
+      clearInterval(thoughtTimer);
+      if (previewUrl) setTimeout(function () { URL.revokeObjectURL(previewUrl); }, 400);
+    }
     window.CatSipOCR.recognize(file).then(function (res) {
-      ocrBusy = false; confirmOCR(res.ml);
+      ocrBusy = false; finishScan(); confirmOCR(res.ml);
     }).catch(function (err) {
-      ocrBusy = false; confirmOCR("", err.message);
+      ocrBusy = false; finishScan(); confirmOCR("", err.message);
     });
     function confirmOCR(ml, note) {
-      var mm = modal("<h3>📸 Screenshot WaterH</h3>" +
-        (note ? "<p class='muted'>" + esc(note) + "</p>" : "<p>Rilevati <b>" + ml + " ml</b> bevuti oggi. Confermi?</p>") +
-        '<label class="field">ml totali di oggi (correggi se serve)' +
+      var delta = ml === "" ? 0 : Number(ml) - st.day.ml;
+      var headline, sub;
+      if (note) {
+        headline = "🐱 I gatti non hanno trovato i ml";
+        sub = "Nessun problema: inserisci il totale di oggi e ci pensiamo noi.";
+      } else if (delta > 0) {
+        headline = "🎉 Found it! +" + delta + " ml";
+        sub = "Totale di oggi: <b>" + ml + " ml</b>. The cats approve — now take some sips! 💧";
+      } else if (delta === 0) {
+        headline = "🐾 Già tutto contato";
+        sub = "Sei a <b>" + ml + " ml</b> oggi. I gatti dicono: un altro sorso non guasta.";
+      } else {
+        headline = "🔍 Trovati " + ml + " ml";
+        sub = "È meno del totale attuale (" + st.day.ml + " ml): correggi se serve, poi conferma.";
+      }
+      var mm = modal("<h3>" + headline + "</h3><p>" + sub + "</p>" +
+        '<label class="field">Totale bevuto oggi (ml)' +
         '<input id="ocr-ml" type="number" min="0" max="10000" value="' + esc(ml) + '"></label>' +
-        '<p class="muted small">Aggiorna il totale di oggi: i punti crescono solo con i nuovi ml bevuti.</p>' +
-        '<div class="row center" style="margin-top:12px"><button class="btn primary" id="ocr-yes">Conferma</button>' +
+        '<p class="muted small">I punti crescono solo con i nuovi ml bevuti.</p>' +
+        '<div class="row center" style="margin-top:12px"><button class="btn primary" id="ocr-yes">Conferma 💧</button>' +
         '<button class="btn ghost" id="ocr-no">Annulla</button></div>');
       $("#ocr-no", mm).addEventListener("click", closeModal);
       $("#ocr-yes", mm).addEventListener("click", function () {
         var v = $("#ocr-ml", mm).value; closeModal();
-        if (v === "") { toast("Nessun valore inserito."); return; }
+        if (v === "") { toast("Inserisci i ml totali di oggi."); return; }
         applyWater(S.setWaterTotal(Number(v)));
       });
     }
