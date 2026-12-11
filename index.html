@@ -9,6 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="public/icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="public/icons/icon.svg">
+<link rel="preload" href="assets/css/app.css" as="style">
 <link rel="stylesheet" href="assets/css/app.css">
 </head>
 <body>
@@ -36,13 +37,13 @@
         <div class="avatars" id="avatars"></div>
         <div class="hero-stats">
           <div class="big-ml"><span id="ml-now">0</span><small> / <span id="ml-goal">2000</span> ml</small></div>
-          <div class="ring-wrap"><div class="progress"><div id="progress-fill"></div></div><b id="pct-label">0%</b></div>
+          <div class="ring-wrap"><div class="progress"><div id="progress-fill" class="fill"></div></div><b id="pct-label">0%</b></div>
           <p id="hero-msg" class="muted">Un sorso alla volta, i gatti guardano.</p>
         </div>
       </div>
       <div class="card glass" id="synergy-card" hidden>
         <h3>💞 Sinergia di coppia</h3>
-        <div class="progress synergy"><div id="synergy-fill"></div></div>
+        <div class="progress synergy"><div id="synergy-fill" class="fill"></div></div>
         <p class="muted" id="synergy-text"></p>
         <button class="btn ghost" id="btn-poke">👉 Poke / promemoria acqua</button>
       </div>
@@ -65,6 +66,13 @@
       <div class="card glass">
         <h3>🎯 Traguardi di oggi</h3>
         <div class="milestones" id="milestones"></div>
+      </div>
+      <div class="card glass">
+        <div class="streak-head"><h3 style="margin:0">🔥 Streak &amp; settimana</h3>
+        <span class="streak-flame" id="streak-label">🔥 0</span></div>
+        <p class="muted small" id="streak-sub"></p>
+        <div class="week-chart" id="week-chart" aria-label="Ultimi 7 giorni"></div>
+        <div class="cal" id="streak-cal" aria-label="Calendario ultimi 28 giorni"></div>
       </div>
     </section>
 
@@ -99,6 +107,11 @@
       <div class="card glass">
         <h3>📖 Album <span id="album-count" class="muted"></span></h3>
         <div id="album" class="album"></div>
+        <p class="muted small">Tocca un gatto trovato per rinominarlo con un soprannome tuo.</p>
+      </div>
+      <div class="card glass">
+        <h3>🏅 Achievement <span id="badge-count" class="muted"></span></h3>
+        <div id="badges" class="badges"></div>
       </div>
     </section>
 
@@ -114,7 +127,7 @@
 
     <!-- AVATAR / PROFILE -->
     <section class="panel" data-tab="profile" aria-label="Avatar e profilo">
-      <div class="card glass">
+      <div class="card glass studio-card">
         <h3>🎨 Avatar Studio</h3>
         <div id="studio-preview" class="studio-preview"></div>
         <div id="studio-controls"></div>
@@ -133,9 +146,9 @@
         <div class="row wrap">
           <button class="btn ghost" id="btn-sound">🔊 Suoni: on</button>
           <button class="btn ghost" id="btn-motion">🎞️ Riduci animazioni</button>
+          <button class="btn ghost" id="btn-reminder">⏰ Promemoria smart: off</button>
           <button class="btn ghost danger" id="btn-reset">Reset dati</button>
         </div>
-        <p class="muted small">CatSip standalone: dati salvati in locale (localStorage). Sync partner reale via Firebase opzionale — vedi README e .env.example.</p>
       </div>
     </section>
   </div>

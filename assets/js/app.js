@@ -8,14 +8,28 @@
   function esc(t) { return String(t == null ? "" : t).replace(/[&<>"']/g, function (c) {
     return { "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]; }); }
   function toast(msg) {
+    var root = $("#toast-root");
+    while (root.children.length >= 3) root.firstChild.remove();
     var el = document.createElement("div"); el.className = "toast"; el.textContent = msg;
-    $("#toast-root").appendChild(el);
-    setTimeout(function () { el.remove(); }, 3400);
+    root.appendChild(el);
+    setTimeout(function () {
+      el.classList.add("leaving");
+      setTimeout(function () { el.remove(); }, 260);
+    }, 3200);
   }
+  /* tap guard: swallow double-fires / frantic repeat taps on the same control */
+  var tapLocks = {};
+  function guard(key, ms) {
+    var now = performance.now();
+    if (tapLocks[key] && now - tapLocks[key] < (ms || 320)) return false;
+    tapLocks[key] = now; return true;
+  }
+  function catName(cat) { return (st.catNames && st.catNames[cat.id]) || cat.name; }
   function beep(freq) {
     if (!st.settings.sound) return;
     try {
       var ctx = beep.ctx || (beep.ctx = new (window.AudioContext || window.webkitAudioContext)());
+      if (ctx.state === "suspended") ctx.resume();
       var o = ctx.createOscillator(), g = ctx.createGain();
       o.frequency.value = freq || 660; o.type = "sine";
       g.gain.setValueAtTime(0.08, ctx.currentTime);
@@ -32,6 +46,7 @@
     for (var i = 0; i < 130; i++) parts.push({ x: Math.random()*cv.width, y: -20-Math.random()*cv.height*0.4,
       w: 6+Math.random()*7, h: 8+Math.random()*8, vy: 2+Math.random()*3.5, vx: -1.5+Math.random()*3,
       rot: Math.random()*Math.PI, vr: -0.1+Math.random()*0.2, c: colors[i % colors.length] });
+    if (confetti.raf) cancelAnimationFrame(confetti.raf);
     var t0 = performance.now();
     (function frame(t) {
       ctx.clearRect(0, 0, cv.width, cv.height);
@@ -40,8 +55,8 @@
         ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot);
         ctx.fillStyle = p.c; ctx.fillRect(-p.w/2, -p.h/2, p.w, p.h); ctx.restore();
       });
-      if (t - t0 < 2600) requestAnimationFrame(frame);
-      else ctx.clearRect(0, 0, cv.width, cv.height);
+      if (t - t0 < 2600) confetti.raf = requestAnimationFrame(frame);
+      else { confetti.raf = null; ctx.clearRect(0, 0, cv.width, cv.height); }
     })(t0);
   }
   /* ---------- SVG art ---------- */
@@ -66,50 +81,152 @@
       '<ellipse cx="36" cy="93" rx="8" ry="4.5" fill="' + body + '"/><ellipse cx="64" cy="93" rx="8" ry="4.5" fill="' + body + '"/></svg>';
   }
   function avatarSVG(av, fillPct, uid) {
-    var fillH = Math.max(0, Math.min(100, fillPct)) * 1.72; // px in 200-tall viewBox
-    var hair = av.hair === "long"
-      ? '<path d="M28 78 q-6 -52 32 -54 q38 2 32 54 l-4 34 h-14 l2 -40 h-32 l2 40 H32 Z" fill="' + av.hairColor + '"/>'
-      : av.hair === "bun"
-      ? '<circle cx="60" cy="16" r="11" fill="' + av.hairColor + '"/><path d="M29 52 q2 -30 31 -30 q29 0 31 30 q-16 -14 -31 -14 q-15 0 -31 14Z" fill="' + av.hairColor + '"/>'
-      : av.hair === "mohawk"
-      ? '<path d="M52 34 q8 -30 16 0 l-3 8 h-10Z" fill="' + av.hairColor + '"/>'
-      : '<path d="M29 54 q0 -32 31 -32 q31 0 31 32 q-8 -20 -31 -20 q-23 0 -31 20Z" fill="' + av.hairColor + '"/>';
+    av = Object.assign({ skin:"#f2c29b", faceShape:"round", hair:"short", fringe:"side",
+      hairColor:"#3b2a20", hairHighlight:"none", eyes:"#4a3226", eyeShape:"round",
+      lashes:false, outfit:"#7c5cff", outfitStyle:"hoodie", accessory:"none", bottle:"#38e1c6" }, av || {});
+    var fillH = Math.max(0, Math.min(100, fillPct)) * 1.72;
+    var hc = av.hairColor, hl = av.hairHighlight !== "none" ? av.hairHighlight : hc;
+    /* face shapes */
+    var face = {
+      round:  '<circle cx="60" cy="54" r="33" fill="' + av.skin + '"/>',
+      oval:   '<ellipse cx="60" cy="56" rx="29" ry="36" fill="' + av.skin + '"/>',
+      square: '<rect x="29" y="24" width="62" height="62" rx="20" fill="' + av.skin + '"/>',
+      heart:  '<path d="M60 90 C34 74 27 58 28 44 a32 30 0 0 1 64 0 c1 14 -6 30 -32 46Z" fill="' + av.skin + '"/>'
+    }[av.faceShape] || "";
+    if (!face) face = '<circle cx="60" cy="54" r="33" fill="' + av.skin + '"/>';
+    /* hair back layer */
+    var hairBack = av.hair === "long"
+      ? '<path d="M24 118 q-8 -86 36 -90 q44 4 36 90 l-6 26 h-16 l3 -58 h-34 l3 58 H30Z" fill="' + hc + '"/>'
+      : av.hair === "bob"
+      ? '<path d="M25 96 q-7 -66 35 -68 q42 2 35 68 l-4 14 h-14 l2 -44 h-38 l2 44 H29Z" fill="' + hc + '"/>'
+      : "";
+    var bun = av.hair === "bun" ? '<circle cx="60" cy="15" r="12" fill="' + hc + '"/><circle cx="55" cy="11" r="4" fill="' + hl + '" opacity=".7"/>' : "";
+    var mohawk = av.hair === "mohawk"
+      ? '<path d="M50 36 q2 -34 10 -36 q8 2 10 36 l-4 10 h-12Z" fill="' + hc + '"/><path d="M57 8 q3 12 2 26" stroke="' + hl + '" stroke-width="4" fill="none" stroke-linecap="round"/>' : "";
+    var spikes = av.hair === "spiky"
+      ? '<path d="M30 50 l-4 -18 14 8 -2 -20 15 12 6 -22 8 20 14 -14 -1 20 13 -8 -5 22 q-28 -18 -68 0Z" fill="' + hc + '"/>' : "";
+    /* fringe / front hair */
+    var fringe = "";
+    if (av.hair !== "mohawk" && av.hair !== "spiky" && av.hair !== "bald") {
+      if (av.fringe === "straight")
+        fringe = '<path d="M27 56 q-2 -34 33 -34 q35 0 33 34 l-7 -4 v-12 h-52 v12Z" fill="' + hc + '"/>';
+      else if (av.fringe === "curtain")
+        fringe = '<path d="M27 58 q-2 -36 33 -36 q35 0 33 36 q-6 -20 -20 -24 q4 10 2 16 q-6 -12 -15 -13 q-9 1 -15 13 q-2 -6 2 -16 q-14 4 -20 24Z" fill="' + hc + '"/>';
+      else if (av.fringe === "none")
+        fringe = '<path d="M28 48 q2 -28 32 -28 q30 0 32 28 q-10 -16 -32 -16 q-22 0 -32 16Z" fill="' + hc + '"/>';
+      else /* side sweep */
+        fringe = '<path d="M27 56 q0 -34 33 -34 q33 0 33 34 q-4 -22 -24 -26 q-24 6 -42 26Z" fill="' + hc + '"/>';
+      if (av.hairHighlight !== "none")
+        fringe += '<path d="M40 30 q10 -7 22 -6 M36 40 q12 -8 26 -7" stroke="' + hl + '" stroke-width="4" fill="none" stroke-linecap="round" opacity=".85"/>';
+    }
+    /* eyes */
+    function eye(cx) {
+      var lash = av.lashes
+        ? '<path d="M' + (cx - 6) + ' 52 l-4 -4 M' + cx + ' 50 v-6 M' + (cx + 6) + ' 52 l4 -4" stroke="#241d33" stroke-width="2.2" stroke-linecap="round"/>' : "";
+      var shape;
+      if (av.eyeShape === "happy")
+        shape = '<path d="M' + (cx - 7) + ' 60 q7 -9 14 0" stroke="' + av.eyes + '" stroke-width="3.6" fill="none" stroke-linecap="round"/>';
+      else if (av.eyeShape === "almond")
+        shape = '<ellipse cx="' + cx + '" cy="58" rx="6.4" ry="4.2" fill="#fff"/><circle cx="' + cx + '" cy="58" r="3.4" fill="' + av.eyes + '"/><circle cx="' + (cx + 1.2) + '" cy="56.8" r="1.1" fill="#fff"/>';
+      else if (av.eyeShape === "sparkle")
+        shape = '<circle cx="' + cx + '" cy="58" r="5" fill="' + av.eyes + '"/><path d="M' + cx + ' 50 l1.6 4 4 1.6 -4 1.6 -1.6 4 -1.6 -4 -4 -1.6 4 -1.6Z" fill="#fff"/>';
+      else
+        shape = '<circle cx="' + cx + '" cy="58" r="4" fill="' + av.eyes + '"/><circle cx="' + (cx + 1.4) + '" cy="56.4" r="1.4" fill="#fff"/>';
+      return '<g class="eye-blink">' + shape + "</g>" + lash;
+    }
+    var brows = '<path d="M40 48 q7 -4 14 -1 M66 47 q7 -3 14 1" stroke="' + hc + '" stroke-width="2.6" fill="none" stroke-linecap="round" opacity=".75"/>';
+    /* outfit styles */
+    var outfitBody = '<path d="M38 92 q22 -12 44 0 l8 62 q2 18 -14 18 H44 q-16 0 -14 -18Z" fill="' + av.outfit + '"/>';
+    var outfitDetail = "";
+    if (av.outfitStyle === "hoodie")
+      outfitDetail = '<path d="M44 92 q16 12 32 0 l-4 14 q-12 7 -24 0Z" fill="rgba(0,0,0,.22)"/>' +
+        '<rect x="47" y="140" width="26" height="18" rx="7" fill="rgba(0,0,0,.20)"/>' +
+        '<path d="M54 104 v12 M66 104 v12" stroke="#fff" stroke-width="3" stroke-linecap="round"/>';
+    else if (av.outfitStyle === "tee")
+      outfitDetail = '<circle cx="60" cy="126" r="13" fill="rgba(255,255,255,.85)"/>' +
+        '<path d="M53 126 q7 -10 14 0 q-7 8 -14 0Z" fill="#38e1c6"/>' +
+        '<path d="M38 96 l-8 18 14 5 M82 96 l8 18 -14 5" fill="' + av.outfit + '"/>';
+    else if (av.outfitStyle === "dress")
+      outfitDetail = '<path d="M42 92 h36 l14 66 q1 14 -14 14 H42 q-15 0 -14 -14Z" fill="' + av.outfit + '"/>' +
+        '<path d="M42 118 h36" stroke="rgba(255,255,255,.7)" stroke-width="5"/>' +
+        '<circle cx="52" cy="142" r="4" fill="rgba(255,255,255,.8)"/><circle cx="70" cy="152" r="4" fill="rgba(255,255,255,.8)"/><circle cx="62" cy="132" r="3" fill="rgba(255,255,255,.8)"/>';
+    else if (av.outfitStyle === "sweater")
+      outfitDetail = '<path d="M36 112 h48 M35 128 h50 M35 144 h50 M36 160 h48" stroke="rgba(255,255,255,.45)" stroke-width="6"/>' +
+        '<rect x="48" y="86" width="24" height="12" rx="6" fill="rgba(0,0,0,.22)"/>';
+    else if (av.outfitStyle === "jacket")
+      outfitDetail = '<path d="M60 92 v80" stroke="rgba(0,0,0,.35)" stroke-width="5"/>' +
+        '<path d="M44 90 l16 18 16 -18 -6 -8 H50Z" fill="rgba(255,255,255,.85)"/>' +
+        '<rect x="40" y="138" width="14" height="10" rx="3" fill="rgba(0,0,0,.25)"/><rect x="66" y="138" width="14" height="10" rx="3" fill="rgba(0,0,0,.25)"/>';
+    /* accessories */
     var acc = av.accessory === "glasses"
-      ? '<circle cx="47" cy="58" r="10" fill="none" stroke="#241d33" stroke-width="3"/><circle cx="73" cy="58" r="10" fill="none" stroke="#241d33" stroke-width="3"/><path d="M57 58 h6" stroke="#241d33" stroke-width="3"/>'
+      ? '<circle cx="47" cy="58" r="11" fill="rgba(255,255,255,.14)" stroke="#241d33" stroke-width="3"/><circle cx="73" cy="58" r="11" fill="rgba(255,255,255,.14)" stroke="#241d33" stroke-width="3"/><path d="M58 58 h4 M36 54 l-8 -4 M84 54 l8 -4" stroke="#241d33" stroke-width="3" stroke-linecap="round"/>'
+      : av.accessory === "sunglasses"
+      ? '<path d="M34 50 h52 l-4 16 q-1 6 -8 6 h-9 q-6 0 -7 -6 l-1 -4 h-2 l-1 4 q-1 6 -7 6 h-9 q-7 0 -8 -6Z" fill="#241d33"/><path d="M40 56 l10 -2 M66 56 l10 -2" stroke="rgba(255,255,255,.65)" stroke-width="3" stroke-linecap="round"/>'
       : av.accessory === "hat"
-      ? '<ellipse cx="60" cy="34" rx="38" ry="8" fill="#ffd166"/><path d="M38 34 q4 -22 22 -22 q18 0 22 22Z" fill="#ffd166"/>'
+      ? '<ellipse cx="60" cy="34" rx="40" ry="8" fill="#ffd166"/><path d="M38 34 q4 -24 22 -24 q18 0 22 24Z" fill="#ffd166"/><path d="M38 30 h44" stroke="#ff8fb2" stroke-width="6"/>'
+      : av.accessory === "cap"
+      ? '<path d="M30 42 q2 -24 30 -24 q28 0 30 24Z" fill="#4cc9f0"/><ellipse cx="88" cy="44" rx="20" ry="6" fill="#2b7fff"/><circle cx="60" cy="18" r="4" fill="#fff"/>'
       : av.accessory === "headphones"
-      ? '<path d="M28 62 q0 -38 32 -38 q32 0 32 38" fill="none" stroke="#241d33" stroke-width="7"/><rect x="20" y="56" width="14" height="24" rx="7" fill="#7c5cff"/><rect x="86" y="56" width="14" height="24" rx="7" fill="#7c5cff"/>'
+      ? '<path d="M27 64 q0 -40 33 -40 q33 0 33 40" fill="none" stroke="#241d33" stroke-width="7"/><rect x="18" y="56" width="15" height="26" rx="7" fill="#7c5cff"/><rect x="87" y="56" width="15" height="26" rx="7" fill="#7c5cff"/><circle cx="25" cy="69" r="4" fill="#38e1c6"/><circle cx="94" cy="69" r="4" fill="#38e1c6"/>'
       : av.accessory === "catears"
-      ? '<path d="M34 36 L28 12 L52 26Z" fill="#ff8fb2"/><path d="M86 36 L92 12 L68 26Z" fill="#ff8fb2"/>' : "";
+      ? '<path d="M34 38 L27 10 L54 25Z" fill="#ff8fb2"/><path d="M86 38 L93 10 L66 25Z" fill="#ff8fb2"/><path d="M36 31 L33 18 L46 25Z" fill="#ffd6e4"/><path d="M84 31 L87 18 L74 25Z" fill="#ffd6e4"/>'
+      : av.accessory === "bow"
+      ? '<path d="M78 24 l16 -9 v20Z M78 24 l-14 -10 v20Z" fill="#ff5d8f"/><circle cx="78" cy="24" r="5.5" fill="#ffd166"/>' : "";
     return '<svg class="cat-svg anim-breathe" viewBox="0 0 120 200" role="img" aria-label="Avatar">' +
       '<defs><clipPath id="clip-' + uid + '"><path d="M60 14 a34 34 0 1 1 -0.1 0 M38 92 q22 -12 44 0 l8 62 q2 18 -14 18 H44 q-16 0 -14 -18Z"/></clipPath>' +
       '<linearGradient id="water-' + uid + '" x1="0" y1="0" x2="0" y2="1">' +
       '<stop offset="0" stop-color="#6ff5dd"/><stop offset="1" stop-color="#2b7fff"/></linearGradient></defs>' +
-      '<path d="M38 92 q22 -12 44 0 l8 62 q2 18 -14 18 H44 q-16 0 -14 -18Z" fill="' + av.outfit + '"/>' +
-      '<circle cx="60" cy="54" r="33" fill="' + av.skin + '"/>' +
-      '<g clip-path="url(#clip-' + uid + ')"><g class="water-fill" style="transition:transform 1s cubic-bezier(.2,.9,.3,1.15)" transform="translate(0,' + (186 - fillH) + ')">' +
-      '<path d="M-10 8 Q 15 -4 40 8 T 90 8 T 140 8 V190 H-10Z" fill="url(#water-' + uid + ')" opacity="0.82">' +
+      hairBack +
+      '<rect x="52" y="80" width="16" height="18" rx="7" fill="' + av.skin + '"/>' +
+      outfitBody + outfitDetail + face +
+      '<circle cx="28" cy="58" r="6" fill="' + av.skin + '"/><circle cx="92" cy="58" r="6" fill="' + av.skin + '"/>' +
+      '<g clip-path="url(#clip-' + uid + ')"><g class="water-fill" style="transform:translateY(' + (186 - fillH) + 'px)">' +
+      '<path d="M-10 8 Q 15 -4 40 8 T 90 8 T 140 8 V190 H-10Z" fill="url(#water-' + uid + ')" opacity="0.80">' +
       '<animateTransform attributeName="transform" type="translate" values="-14 0;14 0;-14 0" dur="3.2s" repeatCount="indefinite"/></path>' +
       '<circle cx="45" cy="46" r="4" fill="rgba(255,255,255,.65)"><animate attributeName="cy" values="80;14" dur="2.6s" repeatCount="indefinite"/></circle>' +
       '<circle cx="72" cy="60" r="3" fill="rgba(255,255,255,.55)"><animate attributeName="cy" values="95;20" dur="3.4s" repeatCount="indefinite"/></circle>' +
       '<circle cx="60" cy="38" r="2.4" fill="rgba(255,255,255,.6)"><animate attributeName="cy" values="70;10" dur="2.1s" repeatCount="indefinite"/></circle>' +
-      '</g></g>' + hair +
-      '<circle cx="47" cy="58" r="3.6" fill="' + av.eyes + '"/><circle cx="73" cy="58" r="3.6" fill="' + av.eyes + '"/>' +
-      '<path d="M51 71 q9 8 18 0" stroke="#8a4b3a" stroke-width="3" fill="none" stroke-linecap="round"/>' +
-      '<circle cx="38" cy="68" r="5" fill="rgba(255,143,178,.55)"/><circle cx="82" cy="68" r="5" fill="rgba(255,143,178,.55)"/>' + acc +
-      '<rect x="88" y="118" width="16" height="34" rx="7" fill="#38e1c6"/><rect x="92" y="110" width="8" height="10" rx="3" fill="#241d33"/>' +
-      '<path d="M86 128 q-16 4 -18 20" stroke="' + av.skin + '" stroke-width="10" fill="none" stroke-linecap="round"/></svg>';
+      '</g></g>' + bun + mohawk + spikes + fringe + brows + eye(47) + eye(73) +
+      '<path d="M60 62 q2 4 -1 6" stroke="rgba(138,75,58,.7)" stroke-width="2.2" fill="none" stroke-linecap="round"/>' +
+      '<path d="M50 73 q10 9 20 0" stroke="#8a4b3a" stroke-width="3.2" fill="none" stroke-linecap="round"/>' +
+      '<circle cx="37" cy="69" r="5.5" fill="rgba(255,143,178,.55)"/><circle cx="83" cy="69" r="5.5" fill="rgba(255,143,178,.55)"/>' + acc +
+      '<path d="M34 104 q-12 22 -6 40" stroke="' + av.skin + '" stroke-width="10" fill="none" stroke-linecap="round"/>' +
+      '<path d="M86 128 q-16 4 -18 20" stroke="' + av.skin + '" stroke-width="10" fill="none" stroke-linecap="round"/>' +
+      '<rect x="88" y="118" width="17" height="36" rx="8" fill="' + av.bottle + '"/>' +
+      '<rect x="91" y="130" width="11" height="18" rx="5" fill="rgba(255,255,255,.45)"/>' +
+      '<rect x="92" y="109" width="9" height="11" rx="3" fill="#241d33"/>' +
+      '<ellipse cx="46" cy="184" rx="11" ry="6" fill="#241d33"/><ellipse cx="74" cy="184" rx="11" ry="6" fill="#241d33"/></svg>';
   }
   /* ---------- modal ---------- */
-  function modal(html) {
+  var lastFocus = null;
+  function modal(html, opts) {
+    opts = opts || {};
     var root = $("#modal-root");
+    lastFocus = document.activeElement;
     root.innerHTML = '<div class="modal-back"><div class="modal glass" role="dialog" aria-modal="true">' + html + "</div></div>";
-    $(".modal-back", root).addEventListener("click", function (e) { if (e.target === e.currentTarget) closeModal(); });
+    document.body.classList.add("modal-open"); modal.stickyOpen = !!opts.sticky;
+    var back = $(".modal-back", root);
+    if (!opts.sticky) back.addEventListener("click", function (e) { if (e.target === e.currentTarget) closeModal(); });
+    var first = $("button,input,select", back);
+    if (first) setTimeout(function () { try { first.focus({ preventScroll: true }); } catch (e) {} }, 60);
     return $(".modal", root);
   }
-  function closeModal() { $("#modal-root").innerHTML = ""; }
+  function closeModal() {
+    var root = $("#modal-root"), back = $(".modal-back", root);
+    document.body.classList.remove("modal-open"); modal.stickyOpen = false;
+    if (!back) { root.innerHTML = ""; return; }
+    if (st.settings.reducedMotion) { root.innerHTML = ""; }
+    else {
+      back.classList.add("closing");
+      setTimeout(function () { if (back.parentNode) root.innerHTML = ""; }, 190);
+    }
+    if (lastFocus && lastFocus.focus) try { lastFocus.focus({ preventScroll: true }); } catch (e) {}
+  }
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && $(".modal-back") && !modal.stickyOpen) closeModal();
+  });
   /* ---------- renderers ---------- */
+  function setFill(el, pct) { if (el) el.style.transform = "scaleX(" + Math.max(0, Math.min(100, pct)) / 100 + ")"; }
   function renderWallet() {
     $("#w-points").textContent = st.points; $("#w-tokens").textContent = st.tokens;
     $("#w-dust").textContent = st.dust; $("#w-level").textContent = S.level();
@@ -125,12 +242,12 @@
         '<div class="avatar-name">' + esc(st.partner.name) + '</div><div class="avatar-pct">' + pp + "%</div></div>";
       $("#synergy-card").hidden = false;
       var syn = Math.round((pct + pp) / 2);
-      $("#synergy-fill").style.width = syn + "%";
+      setFill($("#synergy-fill"), syn);
       $("#synergy-text").textContent = "Sinergia " + syn + "% — " + (syn >= 100 ? "giornata perfetta in coppia! 💞" : "bevete insieme, gatti felici.");
     } else $("#synergy-card").hidden = true;
     $("#avatars").innerHTML = html;
     $("#ml-now").textContent = st.day.ml; $("#ml-goal").textContent = S.goalMl();
-    $("#progress-fill").style.width = pct + "%"; $("#pct-label").textContent = pct + "%";
+    setFill($("#progress-fill"), pct); $("#pct-label").textContent = pct + "%";
     $("#hero-msg").textContent = pct >= 100 ? "Obiettivo raggiunto! I gatti fanno le fusa. 🎉"
       : pct >= 75 ? "Quasi fatto, ultimo sprint!" : pct >= 50 ? "Metà strada, bravissimo/a."
       : pct >= 25 ? "Buon inizio, continua così." : "Un sorso alla volta, i gatti guardano.";
@@ -138,7 +255,90 @@
       return '<div class="milestone' + (st.day.milestones.indexOf(m) > -1 ? " hit" : "") + '">' +
         (m === 100 ? "🏆" : "💧") + "<br>" + m + "%</div>";
     }).join("");
-    renderWallet();
+    renderWallet(); renderStats();
+  }
+
+  function dateKey(d) { var m = d.getMonth() + 1, day = d.getDate();
+    return d.getFullYear() + "-" + (m < 10 ? "0" : "") + m + "-" + (day < 10 ? "0" : "") + day; }
+  function mlOn(key) { return key === S.today() ? st.day.ml : (st.history[key] || 0); }
+  function streakDays() {
+    var goal = S.goalMl(), n = 0, d = new Date();
+    if (mlOn(dateKey(d)) < goal) d.setDate(d.getDate() - 1); // today still in progress
+    while (mlOn(dateKey(d)) >= goal) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }
+  var statsSig = "";
+  function renderStats() {
+    var goal = S.goalMl(), sig = st.day.ml + "|" + goal + "|" + Object.keys(st.history).length;
+    if (sig === statsSig) return; statsSig = sig;
+    var streak = streakDays();
+    $("#streak-label").textContent = "🔥 " + streak;
+    $("#streak-sub").textContent = streak > 0
+      ? streak + (streak === 1 ? " giorno" : " giorni") + " di fila all'obiettivo. Non spezzare la catena!"
+      : "Raggiungi l'obiettivo oggi per accendere la streak 🔥";
+    var days = ["Dom","Lun","Mar","Mer","Gio","Ven","Sab"], cols = "", i, d, ml, h;
+    for (i = 6; i >= 0; i--) {
+      d = new Date(); d.setDate(d.getDate() - i); ml = mlOn(dateKey(d));
+      h = Math.max(4, Math.min(100, Math.round(ml / goal * 100)));
+      cols += '<div class="week-col"><b>' + (ml ? (ml >= 1000 ? (ml / 1000).toFixed(1).replace(".", ",") + "L" : ml) : "·") +
+        '</b><div class="week-bar' + (i === 0 ? " today" : "") + '" style="height:' + h + '%"></div><small>' +
+        days[d.getDay()] + "</small></div>";
+    }
+    $("#week-chart").innerHTML = cols;
+    var cal = "";
+    for (i = 27; i >= 0; i--) {
+      d = new Date(); d.setDate(d.getDate() - i); ml = mlOn(dateKey(d));
+      cal += '<div class="cal-day' + (ml >= goal ? " hit" : ml > 0 ? " partial" : "") +
+        (i === 0 ? " today" : "") + '" title="' + dateKey(d) + ": " + ml + ' ml">' + d.getDate() + "</div>";
+    }
+    $("#streak-cal").innerHTML = cal;
+  }
+  /* ---------- achievements ---------- */
+  function lifetimeMl() {
+    var t = st.day.ml;
+    Object.keys(st.history).forEach(function (k) { t += st.history[k] || 0; });
+    return t;
+  }
+  var BADGES = [
+    ["first-sip","💧","Primo sorso","Registra la prima acqua",function(){return lifetimeMl()>0;}],
+    ["goal-1","🎯","Obiettivo!","Raggiungi il 100% un giorno",function(){return S.pct()>=100||Object.keys(st.history).some(function(k){return st.history[k]>=S.goalMl();});}],
+    ["streak-3","🔥","In serie","3 giorni di streak",function(){return streakDays()>=3;}],
+    ["streak-7","🌋","Inarrestabile","7 giorni di streak",function(){return streakDays()>=7;}],
+    ["litres-10","🪣","10 litri","10 L bevuti in totale",function(){return lifetimeMl()>=10000;}],
+    ["litres-50","🌊","50 litri","50 L bevuti in totale",function(){return lifetimeMl()>=50000;}],
+    ["cat-1","🐱","Primo gatto","Trova il tuo primo gatto",function(){return ownedIds().length>=1;}],
+    ["cat-10","🐾","Branco","10 gatti in collezione",function(){return ownedIds().length>=10;}],
+    ["cat-50","🏰","Santuario","50 gatti in collezione",function(){return ownedIds().length>=50;}],
+    ["cat-100","👑","Leggenda felina","Tutti i 100 gatti!",function(){return ownedIds().length>=100;}],
+    ["rare","💎","Rarità","Trova un Epico o superiore",function(){return ownedIds().some(function(id){var c=D.catById(id);return c&&["epico","leggendario","mitico"].indexOf(c.rarity)>-1;});}],
+    ["pulls-10","🎰","Gacha lover","10 estrazioni",function(){return (st.counters.pulls||0)>=10;}],
+    ["pets-25","💗","Coccolone","Accarezza i gatti 25 volte",function(){return (st.counters.pets||0)>=25;}],
+    ["level-5","⭐","Keeper Lv5","Raggiungi il livello 5",function(){return S.level()>=5;}],
+    ["level-10","🌟","Keeper Lv10","Raggiungi il livello 10",function(){return S.level()>=10;}],
+    ["partner","💞","In coppia","Collega il partner",function(){return !!st.partner.linked;}]
+  ];
+  function checkBadges(announce) {
+    var fresh = [];
+    BADGES.forEach(function (b) {
+      if (!st.badges[b[0]] && b[4]()) { st.badges[b[0]] = Date.now(); fresh.push(b); }
+    });
+    if (fresh.length) {
+      S.save();
+      if (announce) fresh.forEach(function (b) { toast("🏅 Achievement: " + b[1] + " " + b[2]); beep(1320); });
+    }
+    return fresh;
+  }
+  var badgesSig = "";
+  function renderBadges() {
+    checkBadges(false);
+    var sig = Object.keys(st.badges).sort().join(",");
+    if (sig === badgesSig) return; badgesSig = sig;
+    var n = Object.keys(st.badges).length;
+    $("#badge-count").textContent = "— " + n + "/" + BADGES.length;
+    $("#badges").innerHTML = BADGES.map(function (b) {
+      return '<div class="badge' + (st.badges[b[0]] ? " unlocked" : "") + '"><div class="ico">' + b[1] +
+        "</div><b>" + b[2] + "</b><small>" + b[3] + "</small></div>";
+    }).join("");
   }
   function ownedIds() { return Object.keys(st.owned).map(Number); }
   function renderRoom() {
@@ -149,105 +349,231 @@
       : st.room.skin === "sunset" ? "· Terrazza al Tramonto 🌇" : "";
     var catsHtml = st.activeCats.map(function (cid, i) {
       var cat = D.catById(cid); if (!cat) return "";
-      var left = 6 + (i * 15) % 78, bottom = 34 + (i % 3) * 34;
-      return '<div class="room-cat" data-pet="' + cid + '" style="left:' + left + "%;bottom:" + bottom + 'px" title="' + esc(cat.name) + '">' +
+      var x = 14 + (i * 52) % 300, y = -((i % 3) * 36);
+      return '<div class="room-cat" data-pet="' + cid + '" data-x="' + x + '" data-y="' + y +
+        '" style="transform:translate3d(' + x + "px," + y + 'px,0)" title="' + esc(catName(cat)) + '">' +
         '<span class="heart">💗</span>' + catSVG(cat) + "</div>";
     }).join("");
     room.innerHTML = (catsHtml || '<p class="muted" style="padding:18px">Nessun gatto ancora: fai una estrazione nel Gacha! 🎰</p>') +
       '<div class="bowl food" title="Ciotola cibo">🥣</div><div class="bowl water" title="Ciotola acqua">💧</div>';
     $$(".room-cat", room).forEach(function (el) {
       el.addEventListener("click", function () {
-        st.xp += 2; st.room.happiness = Math.min(100, st.room.happiness + 3); S.save();
+        st.xp += 2; st.counters.pets = (st.counters.pets || 0) + 1; st.room.happiness = Math.min(100, st.room.happiness + 3); S.save();
         el.classList.remove("petted"); void el.offsetWidth; el.classList.add("petted");
-        beep(880); toast("Fusa! +2 XP 💗"); renderWallet(); renderRoomBars();
+        beep(880); toast("Fusa! +2 XP 💗"); checkBadges(true); renderWallet(); renderRoomBars();
       });
     });
     renderRoomBars();
     $("#active-cats").innerHTML = st.activeCats.length ? st.activeCats.map(function (cid) {
-      var c = D.catById(cid); return '<span class="chip">' + esc(c.name) + " " + "⭐".repeat(Math.min(5, st.owned[cid] || 1)) + "</span>";
+      var c = D.catById(cid); if (!c) return ""; return '<span class="chip">' + esc(catName(c)) + " " + "⭐".repeat(Math.min(5, st.owned[cid] || 1)) + "</span>";
     }).join("") : '<span class="muted">—</span>';
   }
   function renderRoomBars() {
     var r = st.room;
     $("#room-bars").innerHTML = [["🍗 Fame (sazietà)", r.hunger], ["💧 Sete (idratazione)", r.thirst], ["💗 Felicità", r.happiness]]
-      .map(function (b) { return '<div class="bar-row"><span>' + b[0] + '</span><div class="progress"><div style="width:' + b[1] + '%"></div></div><b>' + b[1] + "%</b></div>"; }).join("");
+      .map(function (b) { return '<div class="bar-row"><span>' + b[0] + '</span><div class="progress"><div class="fill" style="transform:scaleX(' + b[1] / 100 + ')"></div></div><b>' + b[1] + "%</b></div>"; }).join("");
   }
+  var albumBuilt = false;
   function renderGacha() {
     var n = ownedIds().length;
     $("#gacha-info").textContent = "Token: " + st.tokens + " · Collezione: " + n + "/100 · Polvere di Fusa: " + st.dust + " ✨";
     $("#album-count").textContent = "— " + n + "/100";
-    $("#album").innerHTML = D.cats.map(function (cat) {
-      var have = !!st.owned[cat.id];
-      return '<div class="album-cell' + (have ? "" : " locked") + '" data-cat="' + cat.id + '" title="' +
-        (have ? esc(cat.name) : "???") + '"><span class="rarity-dot" style="background:' + cat.rarityColor + '"></span>' +
-        catSVG(cat, !have) + (have && st.owned[cat.id] > 1 ? '<span class="stars">' + "⭐".repeat(Math.min(5, st.owned[cat.id])) + "</span>" : "") + "</div>";
-    }).join("");
-    $$(".album-cell").forEach(function (el) {
-      el.addEventListener("click", function () {
-        var cat = D.catById(Number(el.dataset.cat)), have = !!st.owned[cat.id];
-        modal('<div class="reveal-cat">' + catSVG(cat, !have) + "</div><h3>" + (have ? esc(cat.name) : "Gatto misterioso") + "</h3>" +
-          '<p style="color:' + cat.rarityColor + ';font-weight:800">' + cat.rarityLabel + "</p>" +
-          "<p>" + (have ? esc(cat.description) : "Non ancora trovato. Bevi, guadagna token, estrai!") + "</p>" +
-          '<button class="btn primary" onclick="document.querySelector(\'#modal-root\').innerHTML=\'\'">Chiudi</button>');
+    var album = $("#album");
+    if (!albumBuilt) {
+      albumBuilt = true;
+      album.innerHTML = D.cats.map(function (cat) {
+        return '<div class="album-cell locked" data-cat="' + cat.id + '" role="button" tabindex="0">' +
+          '<span class="rarity-dot" style="background:' + cat.rarityColor + '"></span>' +
+          '<span class="album-art"></span><span class="stars"></span></div>';
+      }).join("");
+      $$(".album-cell", album).forEach(function (el) {
+        function open() { openCat(Number(el.dataset.cat)); }
+        el.addEventListener("click", open);
+        el.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
       });
+    }
+    $$(".album-cell", album).forEach(function (el) {
+      var cat = D.catById(Number(el.dataset.cat)), have = !!st.owned[cat.id];
+      var sig = (have ? "1" : "0") + ":" + (st.owned[cat.id] || 0) + ":" + catName(cat);
+      if (el.dataset.sig === sig) return;
+      el.dataset.sig = sig;
+      el.classList.toggle("locked", !have);
+      el.title = have ? catName(cat) : "???";
+      $(".album-art", el).innerHTML = catSVG(cat, !have);
+      $(".stars", el).textContent = have && st.owned[cat.id] > 1 ? "⭐".repeat(Math.min(5, st.owned[cat.id])) : "";
+    });
+    renderBadges();
+  }
+  function openCat(cid) {
+    var cat = D.catById(cid); if (!cat) return;
+    var have = !!st.owned[cat.id];
+    var m = modal('<div class="reveal-cat">' + catSVG(cat, !have) + "</div><h3>" +
+      (have ? esc(catName(cat)) : "Gatto misterioso") + "</h3>" +
+      (have && catName(cat) !== cat.name ? '<p class="muted small">Nome originale: ' + esc(cat.name) + "</p>" : "") +
+      '<p style="color:' + cat.rarityColor + ';font-weight:800">' + cat.rarityLabel + "</p>" +
+      "<p>" + (have ? esc(cat.description) : "Non ancora trovato. Bevi, guadagna token, estrai!") + "</p>" +
+      (have ? '<label class="field">Soprannome tuo<input id="cat-nick" type="text" maxlength="24" value="' +
+        esc(st.catNames[cat.id] || "") + '" placeholder="' + esc(cat.name) + '"></label>' +
+        '<div class="row center" style="margin-top:12px"><button class="btn primary" id="cat-save">Salva nome</button>' +
+        '<button class="btn ghost" id="cat-close">Chiudi</button></div>'
+        : '<button class="btn primary" id="cat-close">Chiudi</button>'));
+    $("#cat-close", m).addEventListener("click", closeModal);
+    var saveBtn = $("#cat-save", m);
+    if (saveBtn) saveBtn.addEventListener("click", function () {
+      var v = $("#cat-nick", m).value.trim().slice(0, 24);
+      if (v) st.catNames[cat.id] = v; else delete st.catNames[cat.id];
+      S.save(); closeModal(); toast("🐾 Ora si chiama " + catName(cat));
+      renderGacha(); renderRoom();
     });
   }
+  var shopBuilt = false;
   function renderShop() {
     var lvl = S.level();
     $("#shop-info").textContent = "Livello Keeper " + lvl + " · Punti " + st.points + " 💧 — nuovi articoli si sbloccano salendo di livello.";
-    $("#shop-grid").innerHTML = D.shop.map(function (item) {
-      var locked = lvl < item.minLevel, afford = st.points >= item.price;
-      return '<div class="shop-item' + (locked ? " locked" : "") + '"><div class="ico">' + item.icon + "</div><b>" + esc(item.name) + "</b>" +
-        "<p>" + esc(item.desc) + "</p><small>" + (locked ? "🔒 Livello " + item.minLevel : item.price + " 💧") + "</small>" +
-        '<button class="btn' + (afford && !locked ? " primary" : "") + '" data-buy="' + item.id + '"' +
-        (locked || !afford ? " disabled" : "") + ">Compra</button></div>";
-    }).join("");
-    $$("[data-buy]").forEach(function (btn) {
-      btn.addEventListener("click", function () {
-        var item = D.shop.filter(function (i) { return i.id === btn.dataset.buy; })[0];
-        if (!item || st.points < item.price || S.level() < item.minLevel) return;
-        st.points -= item.price;
-        if (item.type === "skin") { st.room.skin = item.id; toast("Skin stanza applicata: " + item.name); }
-        else st.inventory[item.id] = (st.inventory[item.id] || 0) + 1;
-        st.xp += 5; S.save(); beep(740); toast(item.icon + " " + item.name + " acquistato!");
-        renderShop(); renderRoom(); renderWallet();
+    var grid = $("#shop-grid");
+    if (!shopBuilt) {
+      shopBuilt = true;
+      grid.innerHTML = D.shop.map(function (item) {
+        return '<div class="shop-item" data-item="' + item.id + '"><div class="ico">' + item.icon + "</div><b>" + esc(item.name) + "</b>" +
+          "<p>" + esc(item.desc) + '</p><small class="price"></small>' +
+          '<button class="btn" data-buy="' + item.id + '">Compra</button></div>';
+      }).join("");
+      $$("[data-buy]", grid).forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          if (!guard("buy:" + btn.dataset.buy, 450)) return;
+          var item = D.shop.filter(function (i) { return i.id === btn.dataset.buy; })[0];
+          if (!item || st.points < item.price || S.level() < item.minLevel) return;
+          st.points -= item.price;
+          if (item.type === "skin") { st.room.skin = item.id; toast("Skin stanza applicata: " + item.name); }
+          else st.inventory[item.id] = (st.inventory[item.id] || 0) + 1;
+          st.xp += 5; S.save(); beep(740); toast(item.icon + " " + item.name + " acquistato!");
+          checkBadges(true); renderShop(); renderRoom(); renderWallet();
+        });
       });
+    }
+    $$(".shop-item", grid).forEach(function (el) {
+      var item = D.shop.filter(function (i) { return i.id === el.dataset.item; })[0];
+      var locked = lvl < item.minLevel, afford = st.points >= item.price;
+      el.classList.toggle("locked", locked);
+      $(".price", el).textContent = locked ? "🔒 Livello " + item.minLevel : item.price + " 💧";
+      var btn = $("[data-buy]", el);
+      btn.disabled = locked || !afford;
+      btn.classList.toggle("primary", afford && !locked);
     });
-    var inv = Object.keys(st.inventory).filter(function (k) { return st.inventory[k] > 0; });
+    var inv = Object.keys(st.inventory).filter(function (k) {
+      return st.inventory[k] > 0 && D.shop.some(function (i) { return i.id === k; });
+    });
     $("#inventory").innerHTML = inv.length ? inv.map(function (k) {
       var item = D.shop.filter(function (i) { return i.id === k; })[0];
       return '<span class="chip">' + item.icon + " " + esc(item.name) + " ×" + st.inventory[k] + "</span>";
     }).join("") : '<span class="muted">Vuoto — compra qualcosa per i gatti.</span>';
   }
-  var STUDIO = [
-    ["skin", "Pelle", ["#ffe0bd", "#f2c29b", "#d19a66", "#a9714b", "#6f4527"]],
-    ["hairColor", "Capelli (colore)", ["#241d33", "#3b2a20", "#7a4a21", "#d9a441", "#e8e3d9", "#b388ff", "#ff8fb2", "#38e1c6"]],
-    ["eyes", "Occhi", ["#241d33", "#4a3226", "#2e6b4f", "#2b5ea7", "#7c5cff"]],
-    ["outfit", "Outfit", ["#7c5cff", "#38e1c6", "#ff8fb2", "#ffd166", "#4cc9f0", "#43aa8b", "#f94144"]]
+  /* ---------- Avatar Studio v2 ---------- */
+  var AV_DEFAULTS = { skin:"#f2c29b", faceShape:"round", hair:"short", fringe:"side",
+    hairColor:"#3b2a20", hairHighlight:"none", eyes:"#4a3226", eyeShape:"round",
+    lashes:false, outfit:"#7c5cff", outfitStyle:"hoodie", accessory:"none", bottle:"#38e1c6" };
+  var STUDIO_CATS = [
+    ["viso", "😊 Viso", [
+      ["skin", "Tono pelle", "swatch", ["#ffe0bd","#f7cf9f","#f2c29b","#dba06b","#c07f4e","#96582f","#6f4527","#4a2c17"]],
+      ["faceShape", "Forma del viso", "chip", [["round","Rotondo"],["oval","Ovale"],["square","Squadrato"],["heart","A cuore"]]]
+    ]],
+    ["capelli", "💇 Capelli", [
+      ["hair", "Taglio", "chip", [["short","Corto"],["long","Lungo"],["bob","Bob"],["bun","Chignon"],["spiky","Spiky"],["mohawk","Mohawk"],["bald","Calvo"]]],
+      ["fringe", "Frangia", "chip", [["side","Laterale"],["straight","Dritta"],["curtain","A tendina"],["none","Nessuna"]]],
+      ["hairColor", "Colore", "swatch", ["#241d33","#3b2a20","#6b4423","#a9713a","#d9a441","#e8e3d9","#b388ff","#ff8fb2","#ff5d5d","#38e1c6","#4cc9f0"]],
+      ["hairHighlight", "Riflessi", "swatch", ["none","#ffd166","#ff8fb2","#b388ff","#38e1c6","#ffffff"]]
+    ]],
+    ["occhi", "👀 Occhi", [
+      ["eyeShape", "Forma", "chip", [["round","Rotondi"],["almond","A mandorla"],["happy","Felici ^ ^"],["sparkle","Sparkle ✨"]]],
+      ["eyes", "Colore", "swatch", ["#241d33","#4a3226","#8a5a2b","#2e6b4f","#2b5ea7","#7c5cff","#ff5d8f"]],
+      ["lashes", "Ciglia", "chip", [[false,"Senza"],[true,"Con ciglia"]]]
+    ]],
+    ["outfit", "👕 Outfit", [
+      ["outfitStyle", "Stile", "chip", [["hoodie","Felpa"],["tee","T-shirt"],["dress","Vestito"],["sweater","Maglione"],["jacket","Giacca"]]],
+      ["outfit", "Colore", "swatch", ["#7c5cff","#38e1c6","#ff8fb2","#ffd166","#4cc9f0","#43aa8b","#f94144","#f3722c","#577590","#241d33"]],
+      ["bottle", "Borraccia", "swatch", ["#38e1c6","#4cc9f0","#ff8fb2","#ffd166","#b388ff","#241d33","#ffffff"]]
+    ]],
+    ["accessori", "🎧 Accessori", [
+      ["accessory", "Accessorio", "chip", [["none","Nessuno"],["glasses","👓 Occhiali"],["sunglasses","🕶️ Da sole"],["hat","👒 Cappello"],["cap","🧢 Berretto"],["headphones","🎧 Cuffie"],["catears","🐱 Orecchie gatto"],["bow","🎀 Fiocco"]]]
+    ]]
   ];
+  var studioCat = "viso", previewFill = null, studioBuilt = false;
+  function updateStudioPreview(pop) {
+    var stage = $("#studio-stage-art");
+    if (!stage) return;
+    var fill = previewFill == null ? S.pct() : previewFill;
+    stage.innerHTML = avatarSVG(st.avatar, fill, "studio");
+    if (pop && !st.settings.reducedMotion) {
+      stage.classList.remove("studio-pop"); void stage.offsetWidth; stage.classList.add("studio-pop");
+    }
+    var sub = $("#studio-sub");
+    if (sub) sub.textContent = "💧 Riempimento " + fill + "%" + (previewFill == null ? " (di oggi)" : " (anteprima)");
+    var slider = $("#fill-slider");
+    if (slider && previewFill == null) slider.value = S.pct();
+  }
   function renderStudio() {
-    $("#studio-preview").innerHTML = '<div class="avatar-box">' + avatarSVG(st.avatar, S.pct(), "studio") + "</div>";
-    var html = STUDIO.map(function (row) {
-      return '<div class="opt-row"><span class="lbl">' + row[1] + "</span>" + row[2].map(function (c) {
-        return '<button class="swatch' + (st.avatar[row[0]] === c ? " sel" : "") + '" data-studio="' + row[0] +
-          '" data-val="' + c + '" style="background:' + c + '" aria-label="' + row[1] + " " + c + '"></button>';
-      }).join("") + "</div>";
-    }).join("");
-    html += '<div class="opt-row"><span class="lbl">Taglio</span>' + ["short", "long", "bun", "mohawk"].map(function (h) {
-      return '<button class="btn' + (st.avatar.hair === h ? " primary" : "") + '" data-studio="hair" data-val="' + h + '">' +
-        ({ short: "Corto", long: "Lungo", bun: "Chignon", mohawk: "Mohawk" })[h] + "</button>";
-    }).join("") + "</div>";
-    html += '<div class="opt-row"><span class="lbl">Accessorio</span>' + ["none", "glasses", "hat", "headphones", "catears"].map(function (a) {
-      return '<button class="btn' + (st.avatar.accessory === a ? " primary" : "") + '" data-studio="accessory" data-val="' + a + '">' +
-        ({ none: "Nessuno", glasses: "👓 Occhiali", hat: "👒 Cappello", headphones: "🎧 Cuffie", catears: "🐱 Orecchie" })[a] + "</button>";
-    }).join("") + "</div>";
-    $("#studio-controls").innerHTML = html;
-    $$("[data-studio]").forEach(function (el) {
-      el.addEventListener("click", function () {
-        st.avatar[el.dataset.studio] = el.dataset.val; S.save(); beep(520);
-        renderStudio(); renderHome();
+    var preview = $("#studio-preview");
+    if (!studioBuilt) {
+      studioBuilt = true;
+      preview.innerHTML =
+        '<div class="studio-stage">' +
+        '<span class="blob" style="width:70px;height:70px;left:8%;top:12%;background:#7c5cff"></span>' +
+        '<span class="blob" style="width:46px;height:46px;right:10%;top:22%;background:#38e1c6;animation-delay:-2s"></span>' +
+        '<span class="blob" style="width:34px;height:34px;right:20%;bottom:16%;background:#ff8fb2;animation-delay:-3.4s"></span>' +
+        '<div class="studio-preview"><div class="studio-main" id="studio-stage-art"></div>' +
+        '<div class="studio-partner" id="studio-partner" hidden></div></div>' +
+        '<div class="studio-name" id="studio-name"></div><div class="studio-sub" id="studio-sub"></div>' +
+        '<label class="fill-preview">💧 Anteprima acqua <input id="fill-slider" type="range" min="0" max="100" step="1" value="0"></label>' +
+        '<div class="studio-actions">' +
+        '<button class="btn" id="studio-random">🎲 Sorprendimi</button>' +
+        '<button class="btn ghost" id="studio-reset">↺ Reset</button>' +
+        '<button class="btn primary" id="studio-save">💾 Salva avatar</button></div></div>' +
+        '<div class="cat-tabs" role="tablist">' + STUDIO_CATS.map(function (c) {
+          return '<button class="cat-tab" role="tab" data-cat="' + c[0] + '">' + c[1] + "</button>";
+        }).join("") + "</div>" +
+        '<div id="studio-panel"></div>';
+      $$(".cat-tab", preview).forEach(function (tab) {
+        tab.addEventListener("click", function () {
+          if (studioCat === tab.dataset.cat) return;
+          studioCat = tab.dataset.cat; beep(540); renderStudioPanel(); syncHeight();
+        });
       });
-    });
+      $("#fill-slider").addEventListener("input", function (e) {
+        previewFill = Number(e.target.value); updateStudioPreview(false);
+      });
+      $("#fill-slider").addEventListener("change", function () {
+        setTimeout(function () { previewFill = null; updateStudioPreview(false); }, 1600);
+      });
+      $("#studio-random").addEventListener("click", function () {
+        if (!guard("studio-random", 350)) return;
+        STUDIO_CATS.forEach(function (c) { c[2].forEach(function (row) {
+          var opts = row[3], pick = opts[Math.floor(Math.random() * opts.length)];
+          st.avatar[row[0]] = row[2] === "chip" ? pick[0] : pick;
+        }); });
+        S.save(); beep(880); updateStudioPreview(true); renderStudioPanel(); renderHome();
+        toast("🎲 Nuovo look a sorpresa!");
+      });
+      $("#studio-reset").addEventListener("click", function () {
+        st.avatar = Object.assign({}, AV_DEFAULTS); S.save(); beep(440);
+        updateStudioPreview(true); renderStudioPanel(); renderHome(); toast("↺ Avatar ripristinato.");
+      });
+      $("#studio-save").addEventListener("click", function () {
+        if (!guard("studio-save", 500)) return;
+        S.save(); beep(990); confetti(); updateStudioPreview(true);
+        toast("💾 Avatar salvato, " + (st.profile ? st.profile.name : "Keeper") + "!");
+        renderHome();
+      });
+      renderStudioPanel();
+    }
+    $("#studio-name").textContent = st.profile ? st.profile.name : "Il tuo avatar";
+    var partnerBox = $("#studio-partner");
+    if (st.partner.linked) {
+      partnerBox.hidden = false;
+      var pp = Math.min(100, Math.round(st.partner.ml / st.partner.goal * 100));
+      partnerBox.innerHTML = avatarSVG(Object.assign({}, st.avatar, { outfit: "#ff8fb2", hair: "long", accessory: "bow" }), pp, "studiopartner") +
+        "<small>💞 " + esc(st.partner.name) + " · " + pp + "%</small>";
+    } else partnerBox.hidden = true;
+    updateStudioPreview(false);
     var p = st.profile;
     $("#profile-box").innerHTML = p
       ? "<p><b>" + esc(p.name) + "</b> · " + p.age + " anni · " + p.weight + " kg · " + p.height + " cm<br>" +
@@ -255,7 +581,43 @@
       : '<p class="muted">Profilo non impostato.</p>';
     $("#goal-override").value = S.goalMl();
     $("#btn-sound").textContent = st.settings.sound ? "🔊 Suoni: on" : "🔇 Suoni: off";
+    var rb = $("#btn-reminder");
+    if (rb) rb.textContent = st.settings.reminder ? "⏰ Promemoria smart: on" : "⏰ Promemoria smart: off";
     renderPartner();
+  }
+  function renderStudioPanel() {
+    $$(".cat-tab").forEach(function (t) {
+      t.classList.toggle("sel", t.dataset.cat === studioCat);
+      t.setAttribute("aria-selected", t.dataset.cat === studioCat ? "true" : "false");
+    });
+    var cat = STUDIO_CATS.filter(function (c) { return c[0] === studioCat; })[0];
+    var panel = $("#studio-panel");
+    panel.innerHTML = '<div class="studio-panel">' + cat[2].map(function (row) {
+      var key = row[0], label = row[1], kind = row[2], opts = row[3];
+      var btns = opts.map(function (o) {
+        var val = kind === "chip" ? o[0] : o;
+        var sel = st.avatar[key] === val || String(st.avatar[key]) === String(val);
+        if (kind === "swatch")
+          return '<button class="swatch' + (val === "none" ? " none" : "") + (sel ? " sel" : "") +
+            '" data-studio="' + key + '" data-val="' + val + '" style="' +
+            (val === "none" ? "" : "background:" + val) + '" aria-label="' + label + " " + val + '"></button>';
+        return '<button class="chip-btn' + (sel ? " sel" : "") + '" data-studio="' + key +
+          '" data-val="' + val + '">' + o[1] + "</button>";
+      }).join("");
+      return '<div class="opt-row"><span class="lbl">' + label + "</span>" + btns + "</div>";
+    }).join("") + "</div>";
+    $$("[data-studio]", panel).forEach(function (el) {
+      el.addEventListener("click", function () {
+        var key = el.dataset.studio, val = el.dataset.val;
+        if (key === "lashes") val = val === "true";
+        if (st.avatar[key] === val) return;
+        st.avatar[key] = val; S.save(); beep(560);
+        $$('[data-studio="' + key + '"]', panel).forEach(function (b) {
+          b.classList.toggle("sel", b === el);
+        });
+        updateStudioPreview(true); renderHome();
+      });
+    });
   }
   function myCode() {
     if (!st.partner.code) { st.partner.code = "CAT-" + Math.random().toString(36).slice(2, 8).toUpperCase(); S.save(); }
@@ -278,8 +640,7 @@
       '<div class="qr-box" id="qr-box"></div><p style="text-align:center"><b>' + myCode() + "</b></p>" +
       '<label class="field">Codice del partner<input id="partner-code" type="text" placeholder="CAT-XXXXXX" autocomplete="off"></label>' +
       '<label class="field">Nome del partner<input id="partner-name" type="text" placeholder="es. Alessia" autocomplete="off"></label>' +
-      '<button class="btn primary" id="btn-link" style="margin-top:10px">Scansiona / collega</button>' +
-      '<p class="muted small">Standalone: pairing locale con consenso. Sync real-time tra dispositivi richiede Firebase (README).</p>';
+      '<button class="btn primary" id="btn-link" style="margin-top:10px">Scansiona / collega</button>';
     drawQR($("#qr-box"), "catsip://pair/" + myCode());
     $("#btn-link").addEventListener("click", function () {
       var code = $("#partner-code").value.trim().toUpperCase();
@@ -302,17 +663,27 @@
   function drawQR(el, text) {
     function fallback() { el.innerHTML = '<div class="chip" style="font-size:15px;padding:14px">📷 ' + esc(text) + "</div>"; }
     if (window.QRCode) { try { new window.QRCode(el, { text: text, width: 160, height: 160 }); return; } catch (e) {} }
-    var s = document.createElement("script");
-    s.src = "https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js";
-    s.onload = function () { try { el.innerHTML = ""; new window.QRCode(el, { text: text, width: 160, height: 160 }); } catch (e) { fallback(); } };
-    s.onerror = fallback;
-    document.head.appendChild(s);
+    if (drawQR.loading) { drawQR.loading.then(function () { drawQR(el, text); }, fallback); return; }
+    drawQR.loading = new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js";
+      s.onload = resolve; s.onerror = reject;
+      document.head.appendChild(s);
+    });
+    drawQR.loading.then(function () {
+      try { el.innerHTML = ""; new window.QRCode(el, { text: text, width: 160, height: 160 }); }
+      catch (e) { fallback(); }
+    }, fallback);
   }
   function poke() {
+    if (!guard("poke", 600)) return;
+    st.counters.pokes = (st.counters.pokes || 0) + 1;
     beep(1040); toast("👉 Poke inviato a " + (st.partner.name || "partner") + ": bevi un sorso! 💧");
     st.partner.ml = Math.min(st.partner.goal, st.partner.ml + 100); S.save(); renderHome();
   }
-  function renderAll() { renderHome(); renderRoom(); renderGacha(); renderShop(); renderStudio(); }
+  function renderAll() {
+    renderHome(); renderRoom(); renderGacha(); renderShop(); renderStudio(); syncHeight();
+  }
   /* ---------- water actions ---------- */
   function applyWater(result) {
     if (result.error) { toast("⚠️ " + result.error); return; }
@@ -320,30 +691,36 @@
     if (result.pointsEarned) toast("+" + result.delta + " ml · +" + result.pointsEarned + " punti 💧");
     else if (result.delta > 0) toast("+" + result.delta + " ml 💧");
     else toast("Totale aggiornato: " + st.day.ml + " ml (nessun punto extra)");
+    checkBadges(true);
     result.newMilestones.forEach(function (m) {
       confetti(); beep(1180);
       toast(m === 100 ? "🏆 100%! Obiettivo raggiunto, +1 token gacha 🎟️" : "🎉 Traguardo " + m + "%!");
     });
-    renderAll();
+    renderHome(); renderGacha(); renderShop(); updateStudioPreview(false); syncHeight();
   }
   $$("[data-add]").forEach(function (b) {
-    b.addEventListener("click", function () { applyWater(S.addWater(Number(b.dataset.add))); });
+    b.addEventListener("click", function () { if (guard("add:" + b.dataset.add, 300)) applyWater(S.addWater(Number(b.dataset.add))); });
   });
   $("#btn-manual").addEventListener("click", function () {
+    if (!guard("manual", 400)) return;
     var v = $("#manual-ml").value;
     if (v === "") { toast("Inserisci i ml totali di oggi."); return; }
     applyWater(S.setWaterTotal(Number(v)));
   });
   $("#btn-poke").addEventListener("click", poke);
+  var ocrBusy = false;
   $("#ocr-file").addEventListener("change", function (e) {
     var file = e.target.files && e.target.files[0];
     e.target.value = "";
-    if (!file) return;
+    if (!file || ocrBusy) return;
+    if (file.type && file.type.indexOf("image/") !== 0) { toast("⚠️ Seleziona un'immagine (screenshot WaterH)."); return; }
+    if (file.size > 15 * 1024 * 1024) { toast("⚠️ Immagine troppo grande (max 15 MB)."); return; }
+    ocrBusy = true;
     var m = modal("<h3>📸 Lettura screenshot WaterH…</h3><p class='muted'>Cerco il numero enorme al centro sotto “Today”.</p>");
     window.CatSipOCR.recognize(file).then(function (res) {
-      confirmOCR(res.ml);
+      ocrBusy = false; confirmOCR(res.ml);
     }).catch(function (err) {
-      confirmOCR("", err.message);
+      ocrBusy = false; confirmOCR("", err.message);
     });
     function confirmOCR(ml, note) {
       var mm = modal("<h3>📸 Screenshot WaterH</h3>" +
@@ -370,13 +747,17 @@
     return pool[Math.floor(Math.random() * pool.length)];
   }
   $("#btn-buy-token").addEventListener("click", function () {
+    if (!guard("buytoken", 450)) return;
     if (st.points < 100) { toast("Servono 100 punti 💧 (bevi 1000 ml nuovi)."); return; }
     st.points -= 100; st.tokens += 1; S.save(); beep(700);
     toast("🎟️ Token acquistato!"); renderAll();
   });
+  var pulling = false;
   $("#btn-pull").addEventListener("click", function () {
+    if (pulling) return;
     if (st.tokens < 1) { toast("Nessun token: compra con 100 punti o raggiungi il 100% oggi."); return; }
-    st.tokens -= 1;
+    pulling = true; $("#btn-pull").disabled = true;
+    st.tokens -= 1; st.counters.pulls = (st.counters.pulls || 0) + 1; S.save();
     var cap = $("#capsule"); cap.classList.remove("shaking"); void cap.offsetWidth; cap.classList.add("shaking");
     beep(560);
     setTimeout(function () {
@@ -393,7 +774,8 @@
         (dup ? "<p>Duplicato → +" + rarity.dust + " ✨ Polvere di Fusa e una stella ⭐</p>" : "<p>Nuovo gatto in collezione! 🎉</p>") +
         '<button class="btn primary" id="reveal-ok">Evviva!</button>');
       $("#reveal-ok", m).addEventListener("click", closeModal);
-      renderAll();
+      pulling = false; $("#btn-pull").disabled = false;
+      checkBadges(true); renderAll();
     }, st.settings.reducedMotion ? 60 : 1500);
   });
   /* ---------- room actions ---------- */
@@ -405,16 +787,19 @@
     return null;
   }
   $("#btn-feed").addEventListener("click", function () {
+    if (!guard("btn-feed", 450)) return;
     if (!useFood()) { toast("Nessun cibo in inventario: passa dallo Shop 🛍️"); return; }
     st.room.hunger = Math.min(100, st.room.hunger + 35);
     st.room.happiness = Math.min(100, st.room.happiness + 5); st.xp += 3; S.save();
     beep(620); toast("🥣 Ciotola riempita, gatti felici!"); renderAll();
   });
   $("#btn-water-bowl").addEventListener("click", function () {
+    if (!guard("btn-water-bowl", 450)) return;
     st.room.thirst = Math.min(100, st.room.thirst + 40); st.xp += 2; S.save();
     beep(700); toast("💧 Acqua fresca per i gatti."); renderAll();
   });
   $("#btn-play").addEventListener("click", function () {
+    if (!guard("btn-play", 450)) return;
     st.room.happiness = Math.min(100, st.room.happiness + 15);
     st.room.hunger = Math.max(0, st.room.hunger - 5); st.xp += 4; S.save();
     beep(920); toast("🧶 Sessione di gioco completata!"); renderAll();
@@ -432,7 +817,17 @@
   $("#btn-motion").addEventListener("click", function () {
     st.settings.reducedMotion = !st.settings.reducedMotion; S.save();
     document.body.classList.toggle("reduced-motion", st.settings.reducedMotion);
-    toast(st.settings.reducedMotion ? "Animazioni ridotte." : "Animazioni complete.");
+    toast(st.settings.reducedMotion ? "Animazioni ridotte." : "Animazioni complete."); syncHeight(false);
+  });
+  $("#btn-reminder").addEventListener("click", function () {
+    st.settings.reminder = !st.settings.reminder; S.save();
+    if (st.settings.reminder && "Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission().catch(function () {});
+    }
+    toast(st.settings.reminder
+      ? "⏰ Promemoria smart on: ti avviso se resti indietro col ritmo."
+      : "⏰ Promemoria smart off.");
+    renderStudio();
   });
   $("#btn-reset").addEventListener("click", function () {
     var m = modal("<h3>Reset dati?</h3><p>Cancella profilo, gatti, punti e progressi salvati in locale.</p>" +
@@ -454,7 +849,7 @@
       '<label class="field" style="flex:1">Peso (kg)<input id="ob-weight" type="number" min="25" max="300" value="70"></label>' +
       '<label class="field" style="flex:1">Altezza (cm)<input id="ob-height" type="number" min="100" max="230" value="175"></label></div>' +
       '<p class="muted small" id="ob-goal-preview"></p>' +
-      '<button class="btn primary big" id="ob-start" style="width:100%">Inizia a bere 💧</button>');
+      '<button class="btn primary big" id="ob-start" style="width:100%">Inizia a bere 💧</button>', { sticky: true });
     function preview() {
       var p = read(); $("#ob-goal-preview", m).textContent =
         "Obiettivo stagionale stimato: " + S.calcGoal(p) + " ml/giorno (modificabile in Avatar).";
@@ -474,70 +869,157 @@
       renderAll();
     });
   }
-  /* ---------- swipe tabs with reactive tab bar ---------- */
+  /* ---------- swipe tabs with reactive tab bar (rAF-throttled, transform-only) ---------- */
   var track = $("#track"), viewport = $("#viewport"), tabbar = $("#tabbar");
-  var current = 0, pos = 0; // pos = fractional tab position, drives pill + icon interpolation
-  function setPos(p, animate) {
-    pos = Math.max(0, Math.min(4, p));
-    track.style.transition = animate && !st.settings.reducedMotion
-      ? "transform .45s cubic-bezier(.2,.9,.25,1.08)" : "none";
-    track.style.transform = "translateX(" + (-pos * 100) + "%)";
-    tabbar.style.setProperty("--pos", pos);
-    $$(".tab").forEach(function (tab, i) {
-      var d = Math.max(0, 1 - Math.abs(pos - i)); // 1 = active, 0 = far
-      tab.style.color = d > 0.5 ? "#fff" : "";
-      tab.style.opacity = String(0.55 + 0.45 * d);
-      $(".tab-ico", tab).style.transform = "scale(" + (1 + 0.28 * d) + ") translateY(" + (-3 * d) + "px)";
-      tab.setAttribute("aria-selected", i === Math.round(pos) ? "true" : "false");
-    });
+  var panels = $$(".panel"), tabs = $$(".tab"), tabIcons = tabs.map(function (t) { return $(".tab-ico", t); });
+  var current = 0, pos = 0, lastAria = -1;
+  function panelHeight(i) { return panels[i] ? panels[i].offsetHeight : viewport.clientHeight; }
+  function syncHeight(animate) {
+    var lo = Math.floor(Math.max(0, Math.min(4, pos))), hi = Math.min(4, lo + 1);
+    var frac = Math.max(0, Math.min(1, pos - lo));
+    var h = panelHeight(lo) + (panelHeight(hi) - panelHeight(lo)) * frac;
+    viewport.classList.toggle("dragging", !animate);
+    viewport.style.height = Math.round(h) + "px";
   }
-  function goTo(i) { current = Math.max(0, Math.min(4, i)); setPos(current, true); }
-  $$(".tab").forEach(function (tab) {
-    tab.addEventListener("click", function () { goTo(Number(tab.dataset.go)); beep(500); });
+  function setPos(p, animate) {
+    pos = p;
+    var useAnim = animate && !st.settings.reducedMotion;
+    track.style.transition = useAnim ? "transform .45s cubic-bezier(.2,.9,.25,1.08)" : "none";
+    track.style.transform = "translate3d(" + (-pos * 100) + "%,0,0)";
+    tabbar.classList.toggle("animating", !!useAnim);
+    tabbar.style.setProperty("--pos", Math.max(0, Math.min(4, pos)));
+    for (var i = 0; i < tabs.length; i++) {
+      var d = Math.max(0, 1 - Math.abs(pos - i));
+      tabs[i].style.opacity = String(0.55 + 0.45 * d);
+      tabs[i].style.color = d > 0.5 ? "#fff" : "";
+      tabIcons[i].style.transform = "scale(" + (1 + 0.28 * d) + ") translateY(" + (-3 * d) + "px)";
+    }
+    var round = Math.round(Math.max(0, Math.min(4, pos)));
+    if (round !== lastAria) {
+      lastAria = round;
+      tabs.forEach(function (tab, i) { tab.setAttribute("aria-selected", i === round ? "true" : "false"); });
+    }
+    syncHeight(useAnim);
+  }
+  function visualPos() {
+    // Where the track actually is mid-transition (so grabbing it never jumps)
+    try {
+      var m = new DOMMatrixReadOnly(getComputedStyle(track).transform);
+      var w = viewport.clientWidth || 1;
+      return Math.max(-0.4, Math.min(4.4, -m.m41 / w));
+    } catch (e) { return pos; }
+  }
+  function goTo(i) {
+    current = Math.max(0, Math.min(4, i));
+    setPos(current, true);
+    if (st.settings.reducedMotion) syncHeight(false);
+  }
+  tabs.forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      var i = Number(tab.dataset.go);
+      if (i !== current) beep(500);
+      goTo(i);
+    });
   });
-  var drag = null;
+  var drag = null, pendingMove = null, moveRaf = 0, suppressClick = false;
+  viewport.addEventListener("click", function (e) {
+    if (suppressClick) { suppressClick = false; e.preventDefault(); e.stopPropagation(); }
+  }, true);
   viewport.addEventListener("pointerdown", function (e) {
-    if (e.target.closest("button,input,select,label,.album-cell,.room-cat,.shop-item")) return;
-    drag = { x: e.clientX, y: e.clientY, startPos: pos, locked: null, t: performance.now(), lastX: e.clientX };
-  });
-  viewport.addEventListener("pointermove", function (e) {
+    if (drag || !e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+    if (e.target.closest("button,input,select,textarea,label,a,.album-cell,.room-cat,.shop-item,.cat-tab,.swatch,.chip-btn")) return;
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, startPos: visualPos(),
+      locked: null, samples: [{ x: e.clientX, t: performance.now() }] };
+    pos = drag.startPos;
+  }, { passive: true });
+  function applyMove(e) {
     if (!drag) return;
     var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.locked) {
-      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-      drag.locked = Math.abs(dx) > Math.abs(dy) * 1.4 ? "x" : "y";
+      if (Math.abs(dx) < 9 && Math.abs(dy) < 9) return;
+      drag.locked = Math.abs(dx) > Math.abs(dy) * 1.35 ? "x" : "y";
       if (drag.locked === "y") { drag = null; return; }
+      viewport.classList.add("dragging");
+      try { viewport.setPointerCapture(drag.id); } catch (err) {}
     }
     var w = viewport.clientWidth || 1;
     var p = drag.startPos - dx / w;
-    if (p < 0) p = p * 0.35;                    // rubber-band at first tab
-    if (p > 4) p = 4 + (p - 4) * 0.35;          // rubber-band at last tab
-    drag.lastX = e.clientX;
+    if (p < 0) p = p * 0.32;                 // rubber-band at first tab
+    if (p > 4) p = 4 + (p - 4) * 0.32;       // rubber-band at last tab
+    drag.samples.push({ x: e.clientX, t: performance.now() });
+    if (drag.samples.length > 6) drag.samples.shift();
     setPos(p, false);
-  });
-  function endDrag(e) {
-    if (!drag) return;
-    var dx = (e.clientX || drag.lastX) - drag.x;
-    var dt = Math.max(1, performance.now() - drag.t);
-    var velocity = dx / dt; // px/ms
-    var target = Math.round(pos);
-    if (velocity < -0.45) target = Math.min(4, Math.floor(pos) + 1);
-    if (velocity > 0.45) target = Math.max(0, Math.ceil(pos) - 1);
-    drag = null; goTo(target);
   }
-  viewport.addEventListener("pointerup", endDrag);
-  viewport.addEventListener("pointercancel", endDrag);
-  /* wandering room cats */
+  viewport.addEventListener("pointermove", function (e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    pendingMove = { clientX: e.clientX, clientY: e.clientY };
+    if (!moveRaf) moveRaf = requestAnimationFrame(function () {
+      moveRaf = 0;
+      if (pendingMove) { applyMove(pendingMove); pendingMove = null; }
+    });
+  }, { passive: true });
+  function endDrag(e) {
+    if (!drag || (e.pointerId != null && e.pointerId !== drag.id)) return;
+    if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; }
+    if (pendingMove) { applyMove(pendingMove); pendingMove = null; }
+    var wasLocked = drag && drag.locked === "x";
+    var samples = drag ? drag.samples : [];
+    var velocity = 0;
+    if (samples.length > 1) {
+      var a = samples[0], b = samples[samples.length - 1];
+      if (b.t > a.t) velocity = (b.x - a.x) / (b.t - a.t); // px/ms, recent motion
+    }
+    drag = null;
+    viewport.classList.remove("dragging");
+    if (!wasLocked) { setPos(current, true); return; }
+    suppressClick = true;
+    setTimeout(function () { suppressClick = false; }, 350);
+    var target = Math.round(Math.max(0, Math.min(4, pos)));
+    if (velocity < -0.4) target = Math.min(4, Math.floor(pos) + 1);
+    else if (velocity > 0.4) target = Math.max(0, Math.ceil(pos) - 1);
+    goTo(target);
+  }
+  viewport.addEventListener("pointerup", endDrag, { passive: true });
+  viewport.addEventListener("pointercancel", endDrag, { passive: true });
+  var resizeRaf = 0;
+  window.addEventListener("resize", function () {
+    if (resizeRaf) return;
+    resizeRaf = requestAnimationFrame(function () { resizeRaf = 0; syncHeight(false); });
+  }, { passive: true });
+  /* wandering room cats (transform only, paused off-tab / reduced motion) */
   setInterval(function () {
-    if (current !== 1 || st.settings.reducedMotion) return;
+    if (current !== 1 || st.settings.reducedMotion || document.hidden) return;
+    var roomW = Math.max(220, $("#room").clientWidth - 96);
     $$(".room-cat").forEach(function (el) {
-      el.style.left = (4 + Math.random() * 80) + "%";
-      el.style.bottom = (30 + Math.random() * 90) + "px";
+      var x = Math.round(Math.random() * roomW), y = -Math.round(Math.random() * 96);
+      el.dataset.x = x; el.dataset.y = y;
+      el.style.transform = "translate3d(" + x + "px," + y + "px,0)";
     });
   }, 3200);
   /* ---------- init ---------- */
   document.body.classList.toggle("reduced-motion", !!st.settings.reducedMotion);
+  var hour = new Date().getHours();
+  document.body.classList.toggle("night", hour >= 21 || hour < 7);
+  checkBadges(false);
   renderAll(); setPos(0, false);
+  requestAnimationFrame(function () { syncHeight(false); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { syncHeight(false); });
+  /* smart reminder: gentle nudge if behind pace (in-app + Notification if granted) */
+  var lastReminder = 0;
+  setInterval(function () {
+    if (!st.settings.reminder || !st.profile || document.hidden) return;
+    var now = new Date(), h = now.getHours();
+    if (h < 9 || h >= 21 || Date.now() - lastReminder < 90 * 60 * 1000) return;
+    var expected = Math.min(100, Math.round((h - 8) / 13 * 100)); // pace 08:00-21:00
+    if (S.pct() < expected - 15) {
+      lastReminder = Date.now();
+      var msg = "💧 Sei al " + S.pct() + "%: un bicchiere d'acqua e i gatti approvano.";
+      toast(msg); beep(780);
+      if ("Notification" in window && Notification.permission === "granted") {
+        try { new Notification("CatSip 🐱💧", { body: msg }); } catch (e) {}
+      }
+    }
+  }, 5 * 60 * 1000);
   if (!st.profile) onboarding();
   if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
     navigator.serviceWorker.register("sw.js").catch(function () {});

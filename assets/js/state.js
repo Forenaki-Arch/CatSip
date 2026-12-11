@@ -2,7 +2,8 @@
 (function () {
   "use strict";
   var KEY = "catsip-v1";
-  function today() { return new Date().toISOString().slice(0, 10); }
+  function today() { var d = new Date(), m = d.getMonth() + 1, day = d.getDate();
+    return d.getFullYear() + "-" + (m < 10 ? "0" : "") + m + "-" + (day < 10 ? "0" : "") + day; }
   function defaults() {
     return {
       profile: null, // {name,sex,age,weight,height,goal}
@@ -10,16 +11,33 @@
       points: 0, dust: 0, tokens: 1, xp: 0,
       owned: {}, inventory: {}, activeCats: [],
       room: { hunger: 70, thirst: 70, happiness: 80, skin: "default" },
-      avatar: { skin: "#f2c29b", hair: "short", hairColor: "#3b2a20", eyes: "#4a3226", outfit: "#7c5cff", accessory: "none" },
+      avatar: { skin: "#f2c29b", faceShape: "round", hair: "short", fringe: "side",
+        hairColor: "#3b2a20", hairHighlight: "none", eyes: "#4a3226", eyeShape: "round",
+        lashes: false, outfit: "#7c5cff", outfitStyle: "hoodie", accessory: "none", bottle: "#38e1c6" },
       partner: { linked: false, name: "", code: "", ml: 0, goal: 2000 },
-      settings: { sound: true, reducedMotion: false },
+      settings: { sound: true, reducedMotion: false, reminder: false },
+      catNames: {}, badges: {}, counters: { pulls: 0, pets: 0, pokes: 0 },
       history: {}
     };
   }
   var state = defaults();
   try {
     var raw = localStorage.getItem(KEY);
-    if (raw) { var parsed = JSON.parse(raw); state = Object.assign(defaults(), parsed); }
+    if (raw) {
+      var parsed = JSON.parse(raw), base = defaults();
+      var nestedDefaults = {};
+      ["day","room","avatar","partner","settings","counters"].forEach(function (k) {
+        nestedDefaults[k] = base[k];
+      });
+      state = Object.assign(base, parsed);
+      // Deep-merge nested objects so older saves gain new fields (avatar studio v2)
+      Object.keys(nestedDefaults).forEach(function (k) {
+        state[k] = Object.assign({}, nestedDefaults[k], parsed[k] || {});
+      });
+      if (!state.owned) state.owned = {}; if (!state.inventory) state.inventory = {};
+      if (!Array.isArray(state.activeCats)) state.activeCats = [];
+      if (!state.history) state.history = {}; if (!state.catNames) state.catNames = {}; if (!state.badges) state.badges = {};
+    }
   } catch (e) { /* corrupted storage -> start fresh */ }
   if (state.day.date !== today()) {
     state.history[state.day.date] = state.day.ml;
@@ -28,7 +46,7 @@
   function save() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
   function level() { return Math.floor(Math.sqrt(state.xp / 50)) + 1; }
   function goalMl() { return state.profile ? state.profile.goal : 2000; }
-  function pct() { return Math.min(100, Math.round(state.day.ml / goalMl() * 100)); }
+  function pct() { var g = goalMl(); return g > 0 ? Math.min(100, Math.round(state.day.ml / g * 100)) : 0; }
 
   /* Seasonal goal: weight-based, sex/age adjustments, summer +15%, winter -5% */
   function calcGoal(p) {

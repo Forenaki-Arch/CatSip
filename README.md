@@ -31,7 +31,18 @@ build step. Vercel la serve così com'è. I dati vivono in `localStorage`.
   carezze (+2 XP), skin stanza sbloccabili.
 - **Shop a livelli Keeper** — Lv 1–2 base, 3–5 intermedio, 6–9 avanzato, 10+ master
   (dispenser smart Wi-Fi, torre XL, robot laser, skin Zen/Tramonto).
-- **Avatar Studio** — pelle, capelli (taglio + colore), occhi, outfit, accessori, preview live.
+- **Avatar Studio** — categorie Viso/Capelli/Occhi/Outfit/Accessori: forma del viso,
+  tagli + frangia + riflessi, forme occhi + ciglia, 5 stili outfit, borraccia colorata,
+  anteprima grande animata (respiro, battito ciglia, riempimento acqua con slider),
+  randomize, reset, salvataggio con feedback, mini-anteprima partner.
+- **🔥 Streak + calendario 28 giorni + grafico settimanale** degli ultimi 7 giorni.
+- **🏅 16 achievement** (streak, litri totali, collezione, livello Keeper, partner…).
+- **Soprannomi personalizzati** per i gatti trovati (tocca un gatto nell'album).
+- **⏰ Promemoria smart** opzionale: avviso se resti indietro rispetto al ritmo
+  giornaliero (notifica browser se concessa). **Ambience notturna** automatica 21–07.
+- **Fluidità** — swipe rAF-throttled con direction lock e velocity snap, animazioni
+  solo transform/opacity, render incrementali (album/shop costruiti una volta),
+  guard anti doppio-tap, altezza pannelli interpolata senza salti.
 - **Partner via QR/codice** con modale di consenso, sinergia e poke (pairing locale;
   sync real-time tra dispositivi = Firebase opzionale, vedi sotto).
 - **PWA offline-first** — manifest + service worker, installabile su iOS/Android.

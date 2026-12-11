@@ -1,5 +1,5 @@
 /* CatSip service worker — offline-first app shell cache */
-var CACHE = "catsip-v1";
+var CACHE = "catsip-v2";
 var ASSETS = [
   ".", "index.html", "manifest.webmanifest",
   "assets/css/app.css",
