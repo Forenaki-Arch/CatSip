@@ -55,6 +55,16 @@
       // A pass that read the goal line ("12% of 2000 ml goal") is poison:
       // ignore any number from it entirely.
       if (/goal|%/i.test(text)) return;
+      // A lone O is Tesseract misreading the giant 0 (seen on real shots).
+      if (/^[Oo]$/.test(text)) text = "0";
+      // Thousand separators: "1.450" / "1,450" / "1 450" are one total,
+      // not 450. Only join when exactly 3 digits follow the separator.
+      var joined;
+      do {
+        joined = text.replace(/(^|[^\d])(\d{1,2})[.,\s](\d{3})(?!\d)/g, "$1$2$3");
+        if (joined === text) break;
+        text = joined;
+      } while (true);
       var m = text.match(/\d{1,5}/g);
       if (!m) return;
       // Prefer the longest digit run in the pass (the central total).
@@ -99,7 +109,7 @@
       var s = document.createElement("script");
       s.src = CDN;
       s.onload = resolve;
-      s.onerror = function () { reject(new Error("Detecting water non disponibile offline")); };
+      s.onerror = function () { reject(new Error("Lettura screenshot non disponibile senza connessione")); };
       document.head.appendChild(s);
     });
     return loading;

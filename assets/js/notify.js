@@ -22,12 +22,23 @@
   function pickMessage(ml, goal, seed) {
     var i = Math.abs(Math.floor(seed == null ? Date.now() / 60000 : seed)) % MESSAGES.length;
     var msg = MESSAGES[i];
-    if (goal > 0) {
+    ml = Number(ml); goal = Number(goal);
+    if (isFinite(goal) && goal > 0 && isFinite(ml)) {
+      ml = Math.min(10000, Math.max(0, Math.round(ml)));
+      goal = Math.min(10000, Math.round(goal));
       var left = Math.max(0, goal - ml);
       var pct = Math.min(100, Math.round(ml / goal * 100));
       msg += " Sei a " + ml + "/" + goal + " ml (" + pct + "%), mancano " + left + " ml.";
     }
     return msg;
+  }
+  /* Far-future timestamps (clock jump / tampered save) must not mute
+     reminders indefinitely; small clock skew is clamped to now. */
+  function saneTs(ts, nowMs) {
+    ts = Number(ts) || 0;
+    var now = nowMs == null ? Date.now() : nowMs;
+    if (ts <= 0 || ts > now + 5 * 60000) return 0;
+    return Math.min(ts, now);
   }
 
   /* Pure decision logic (unit-testable). ctx: {now(Date|ms), ml, goal,
@@ -41,11 +52,13 @@
     if (!inWindow) return { notify: false, reason: "outside-hours" };
     if (ctx.goal > 0 && ctx.ml >= ctx.goal) return { notify: false, reason: "goal-reached" };
     var intervalMs = Math.max(5, cfg.intervalMin || 60) * 60000;
-    if (ctx.lastNotifiedAt && now.getTime() - ctx.lastNotifiedAt < intervalMs)
+    var lastNotified = saneTs(ctx.lastNotifiedAt, now.getTime());
+    var lastDrink = saneTs(ctx.lastDrinkAt, now.getTime());
+    if (lastNotified && now.getTime() - lastNotified < intervalMs)
       return { notify: false, reason: "too-soon" };
-    if (cfg.smartSkip && ctx.lastDrinkAt) {
+    if (cfg.smartSkip && lastDrink) {
       var skipMs = Math.max(20, (cfg.intervalMin || 60) * 0.75) * 60000;
-      if (now.getTime() - ctx.lastDrinkAt < skipMs)
+      if (now.getTime() - lastDrink < skipMs)
         return { notify: false, reason: "drank-recently" };
     }
     return { notify: true, reason: "due" };
@@ -55,9 +68,11 @@
   function nextDelayMs(cfg, ctx) {
     var now = ctx.now instanceof Date ? ctx.now : new Date(ctx.now || Date.now());
     var intervalMs = Math.max(5, cfg.intervalMin || 60) * 60000;
-    var due = ctx.lastNotifiedAt ? ctx.lastNotifiedAt + intervalMs : now.getTime();
-    if (cfg.smartSkip && ctx.lastDrinkAt) {
-      var skipUntil = ctx.lastDrinkAt + Math.max(20, (cfg.intervalMin || 60) * 0.75) * 60000;
+    var lastNotified = saneTs(ctx.lastNotifiedAt, now.getTime());
+    var lastDrink = saneTs(ctx.lastDrinkAt, now.getTime());
+    var due = lastNotified ? lastNotified + intervalMs : now.getTime();
+    if (cfg.smartSkip && lastDrink) {
+      var skipUntil = lastDrink + Math.max(20, (cfg.intervalMin || 60) * 0.75) * 60000;
       if (skipUntil > due) due = skipUntil;
     }
     var delay = due - now.getTime();
@@ -120,7 +135,11 @@
     }
     if ("serviceWorker" in navigator && navigator.serviceWorker.ready) {
       return navigator.serviceWorker.ready.then(function (reg) {
-        return reg.showNotification("CatSip 🐱💧", opts);
+        return reg.showNotification("CatSip 🐱💧", opts).catch(function () {
+          // platforms that reject actions/vibrate still get the reminder
+          return reg.showNotification("CatSip 🐱💧",
+            { body: body, icon: opts.icon, badge: opts.badge, tag: opts.tag, data: opts.data });
+        });
       }).then(function () { return true; }).catch(function () { return fallback(); });
     }
     return Promise.resolve(fallback());
@@ -197,6 +216,18 @@
     for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
     return arr;
   }
+  /* Existing subscription created with an older VAPID key can never
+     receive pushes signed with the new one: detect and re-subscribe. */
+  function keyMatches(existingKey, vapidPublicKey) {
+    if (!existingKey) return false;
+    try {
+      var want = urlB64ToUint8(vapidPublicKey);
+      var have = new Uint8Array(existingKey);
+      if (have.length !== want.length) return false;
+      for (var i = 0; i < want.length; i++) if (have[i] !== want[i]) return false;
+      return true;
+    } catch (e) { return false; }
+  }
   function pushSupported() {
     return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   }
@@ -214,7 +245,14 @@
     };
   }
   function apiJson(path, options) {
-    return fetch(path, Object.assign({ headers: { "Content-Type": "application/json" } }, options || {}))
+    var opts = Object.assign({ headers: { "Content-Type": "application/json" } }, options || {});
+    // A hung request must not leave subscribe/test pending forever.
+    if (typeof AbortController !== "undefined" && !opts.signal) {
+      var ctrl = new AbortController();
+      opts.signal = ctrl.signal;
+      setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 10000);
+    }
+    return fetch(path, opts)
       .then(function (res) {
         return res.json().catch(function () { return {}; }).then(function (data) {
           return { status: res.status, data: data };
@@ -231,10 +269,15 @@
       }
       return navigator.serviceWorker.ready.then(function (reg) {
         return reg.pushManager.getSubscription().then(function (existing) {
-          return existing || reg.pushManager.subscribe({
-            userVisibleOnly: true,
-            applicationServerKey: urlB64ToUint8(cfgRes.data.vapidPublicKey)
-          });
+          if (existing && keyMatches(existing.options && existing.options.applicationServerKey,
+              cfgRes.data.vapidPublicKey)) return existing;
+          var fresh = function () {
+            return reg.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: urlB64ToUint8(cfgRes.data.vapidPublicKey)
+            });
+          };
+          return existing ? existing.unsubscribe().then(fresh, fresh) : fresh();
         });
       }).then(function (sub) {
         pushState.endpoint = sub.endpoint;
@@ -255,11 +298,12 @@
       return { ok: false, reason: String(e && e.message || e) };
     });
   }
-  var syncTimer = null;
+  var syncTimer = null, syncResolve = null;
   function syncPushState() { // debounced: bevuta / impostazioni / obiettivo
     if (pushState.status !== "registered" || !pushState.endpoint) return Promise.resolve(false);
-    if (syncTimer) clearTimeout(syncTimer);
+    if (syncTimer) { clearTimeout(syncTimer); if (syncResolve) syncResolve(false); }
     return new Promise(function (resolve) {
+      syncResolve = resolve;
       syncTimer = setTimeout(function () {
         var snap = snapshot() || {};
         apiJson("api/push/state", {
@@ -283,16 +327,23 @@
   function unsubscribePush() {
     var endpoint = pushState.endpoint;
     pushState.status = "unregistered"; pushState.endpoint = null;
+    // After a page reload pushState.endpoint is unknown, but the browser
+    // subscription still exists: recover its endpoint so the server
+    // record is deleted too (no orphan reminders after switching off).
     var local = Promise.resolve();
     if (pushSupported()) {
       local = navigator.serviceWorker.ready.then(function (reg) {
         return reg.pushManager.getSubscription();
-      }).then(function (sub) { if (sub) return sub.unsubscribe(); }).catch(function () {});
+      }).then(function (sub) {
+        if (sub) { if (!endpoint) endpoint = sub.endpoint; return sub.unsubscribe(); }
+      }).catch(function () {});
     }
-    var remote = endpoint
-      ? apiJson("api/push/subscribe", { method: "DELETE", body: JSON.stringify({ endpoint: endpoint }) }).catch(function () {})
-      : Promise.resolve();
-    return Promise.all([local, remote]).then(function () { return { ok: true }; });
+    return local.then(function () {
+      if (!endpoint) return { ok: true };
+      return apiJson("api/push/subscribe", {
+        method: "DELETE", body: JSON.stringify({ endpoint: endpoint })
+      }).catch(function () {}).then(function () { return { ok: true }; });
+    });
   }
   function testPush() {
     if (pushState.status !== "registered" || !pushState.endpoint)
@@ -328,6 +379,15 @@
       if (!document.hidden) { checkAndNotify().then(schedule, schedule); }
     });
     window.addEventListener("focus", function () { schedule(); });
+    // Back online: flush the mirror/push state that could not sync
+    // offline, and re-register push if it never completed.
+    window.addEventListener("online", function () {
+      refresh();
+      var snap = snapshot();
+      if (snap && snap.reminders && snap.reminders.enabled &&
+          permission() === "granted" && pushState.status !== "registered")
+        subscribePush();
+    });
     // azione "+250 ml" dalla notifica quando l'app è già aperta
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.addEventListener("message", function (e) {
@@ -366,6 +426,7 @@
     unregisterPeriodicSync: unregisterPeriodicSync, subscribePush: subscribePush,
     unsubscribePush: unsubscribePush, syncPushState: syncPushState,
     testPush: testPush, pushStatus: pushStatus, pushActive: pushActive, pushSupported: pushSupported,
-    init: init, STATE_CACHE: STATE_CACHE, STATE_KEY: STATE_KEY
+    init: init, STATE_CACHE: STATE_CACHE, STATE_KEY: STATE_KEY,
+    _saneTs: saneTs, _keyMatches: keyMatches, _urlB64ToUint8: urlB64ToUint8
   };
 })();

@@ -66,7 +66,9 @@ function validateState(s) {
     goal: clampNum(s.goal, 0, 10000, 2000),
     todayMl: clampNum(s.todayMl != null ? s.todayMl : s.ml, 0, 10000, 0),
     date: /^\d{4}-\d{2}-\d{2}$/.test(s.date || "") ? s.date : null,
-    lastDrinkAt: clampNum(s.lastDrinkAt, 0, Date.now() + 86400000, 0),
+    // Small future tolerance for clock skew only: a far-future lastDrinkAt
+    // would otherwise suppress smart-skip reminders for a whole day.
+    lastDrinkAt: clampNum(s.lastDrinkAt, 0, Date.now() + 5 * 60000, 0),
     name: cleanString(s.name, 40)
   };
 }
@@ -107,10 +109,16 @@ function dueDecision(record, nowMs) {
   const ml = st.date && st.date !== local.date ? 0 : (st.todayMl || 0);
   if (st.goal > 0 && ml >= st.goal) return { due: false, reason: "goal-reached" };
   const intervalMs = Math.max(15, st.intervalMin || 60) * 60000;
-  if (record.lastNotifiedAt && nowMs - record.lastNotifiedAt < intervalMs)
+  // Legacy/tampered far-future timestamps must not mute reminders forever.
+  const sane = (ts) => {
+    ts = Number(ts) || 0;
+    return ts <= 0 || ts > nowMs + 5 * 60000 ? 0 : Math.min(ts, nowMs);
+  };
+  const lastNotified = sane(record.lastNotifiedAt), lastDrink = sane(st.lastDrinkAt);
+  if (lastNotified && nowMs - lastNotified < intervalMs)
     return { due: false, reason: "too-soon" };
-  if (st.smartSkip && st.lastDrinkAt &&
-      nowMs - st.lastDrinkAt < Math.max(20, (st.intervalMin || 60) * 0.75) * 60000)
+  if (st.smartSkip && lastDrink &&
+      nowMs - lastDrink < Math.max(20, (st.intervalMin || 60) * 0.75) * 60000)
     return { due: false, reason: "drank-recently" };
   // Also respect the interval since the last drink when we have never notified:
   // first reminder of the day fires once the window opens and interval passed
@@ -135,7 +143,9 @@ async function kvCommand(cmd) {
   const res = await fetch(url, {
     method: "POST",
     headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-    body: JSON.stringify(cmd)
+    body: JSON.stringify(cmd),
+    signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout
+      ? AbortSignal.timeout(8000) : undefined
   });
   if (!res.ok) throw new Error("kv " + res.status);
   const data = await res.json();
@@ -241,6 +251,12 @@ function sameOrigin(req) {
 const rateBuckets = global.__catsipRate || (global.__catsipRate = new Map());
 function rateLimited(key, limit, windowMs) {
   const now = Date.now();
+  // Prune stale buckets so a long-lived warm instance cannot grow forever.
+  if (rateBuckets.size > 5000) {
+    for (const [k, v] of rateBuckets) {
+      if (!v.length || now - v[v.length - 1] >= windowMs) rateBuckets.delete(k);
+    }
+  }
   const bucket = (rateBuckets.get(key) || []).filter((t) => now - t < windowMs);
   bucket.push(now);
   rateBuckets.set(key, bucket);

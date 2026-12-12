@@ -9,6 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="public/icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="public/icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="CatSip">
@@ -35,12 +36,12 @@
 <main id="viewport">
   <div id="track">
     <!-- HOME -->
-    <section class="panel" data-tab="home" aria-label="Home idratazione">
+    <section class="panel panel-current" role="tabpanel" id="panel-home" aria-labelledby="tab-home" data-tab="home" aria-label="Home idratazione">
       <div class="card glass hero">
         <div class="avatars" id="avatars"></div>
         <div class="hero-stats">
           <div class="big-ml"><span id="ml-now">0</span><small> / <span id="ml-goal">2000</span> ml</small></div>
-          <div class="ring-wrap"><div class="progress"><div id="progress-fill" class="fill"></div></div><b id="pct-label">0%</b></div>
+          <div class="ring-wrap"><div class="progress" id="progress-bar" role="progressbar" aria-label="Progresso idratazione di oggi" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="progress-fill" class="fill"></div></div><b id="pct-label">0%</b></div>
           <p id="hero-msg" class="muted">Un sorso alla volta, i gatti guardano.</p>
         </div>
       </div>
@@ -80,7 +81,7 @@
     </section>
 
     <!-- CAT ROOM -->
-    <section class="panel" data-tab="room" aria-label="Stanza dei gatti">
+    <section class="panel" role="tabpanel" id="panel-room" aria-labelledby="tab-room" data-tab="room" aria-label="Stanza dei gatti">
       <div class="card glass room-card">
         <h3>🏠 Cat Room <small class="muted" id="room-skin-label"></small></h3>
         <div id="room" class="room"></div>
@@ -89,6 +90,7 @@
           <button class="btn" id="btn-feed">🍗 Riempi ciotola cibo</button>
           <button class="btn" id="btn-water-bowl">💧 Riempi ciotola acqua</button>
           <button class="btn" id="btn-play">🧶 Gioca con tutti</button>
+          <button class="btn ghost" id="btn-skin-default" hidden>↺ Stanza classica</button>
         </div>
         <p class="muted small">Tocca un gatto per accarezzarlo (+2 XP) e riempi le ciotole per tenerli felici.</p>
       </div>
@@ -96,7 +98,7 @@
     </section>
 
     <!-- GACHA -->
-    <section class="panel" data-tab="gacha" aria-label="Gacha e collezione">
+    <section class="panel" role="tabpanel" id="panel-gacha" aria-labelledby="tab-gacha" data-tab="gacha" aria-label="Gacha e collezione">
       <div class="card glass gacha-card">
         <h3>🎰 Gacha dei 100 Gatti</h3>
         <div id="capsule" class="capsule" aria-hidden="true">🐱</div>
@@ -110,7 +112,7 @@
       <div class="card glass">
         <h3>📖 Album <span id="album-count" class="muted"></span></h3>
         <div id="album" class="album"></div>
-        <p class="muted small">Tocca un gatto trovato per rinominarlo con un soprannome tuo.</p>
+        <p class="muted small">Tocca un gatto trovato per rinominarlo o metterlo in stanza (max 6).</p>
       </div>
       <div class="card glass">
         <h3>🏅 Achievement <span id="badge-count" class="muted"></span></h3>
@@ -119,7 +121,7 @@
     </section>
 
     <!-- SHOP -->
-    <section class="panel" data-tab="shop" aria-label="Negozio">
+    <section class="panel" role="tabpanel" id="panel-shop" aria-labelledby="tab-shop" data-tab="shop" aria-label="Negozio">
       <div class="card glass">
         <h3>🛍️ Pet &amp; Water Shop</h3>
         <p class="muted" id="shop-info"></p>
@@ -129,7 +131,7 @@
     </section>
 
     <!-- AVATAR / PROFILE -->
-    <section class="panel" data-tab="profile" aria-label="Avatar e profilo">
+    <section class="panel" role="tabpanel" id="panel-profile" aria-labelledby="tab-profile" data-tab="profile" aria-label="Avatar e profilo">
       <div class="card glass studio-card">
         <h3>🎨 Avatar Studio</h3>
         <div id="studio-preview" class="studio-preview"></div>
@@ -140,6 +142,47 @@
         <div id="partner-box"></div>
       </div>
       <div class="card glass">
+        <h3>🍶 Bottiglia WaterH</h3>
+        <div id="bottle-box"></div>
+      </div>
+      <div class="card glass">
+        <h3>🍎 Input automatico iPhone</h3>
+        <p class="muted small">Su iPhone il Bluetooth web non esiste, ma i
+        <b>Comandi rapidi</b> fanno quasi tutto: un tocco (o un tag NFC) e
+        CatSip riceve il totale WaterH da confermare.</p>
+        <details class="guide"><summary>⚡ Comando rapido "Aggiorna CatSip" (consigliato)</summary>
+          <ol class="guide-steps">
+            <li>Apri <b>Comandi rapidi</b> → <b>+</b> → nome: <b>Aggiorna CatSip</b>.</li>
+            <li>Azione <b>Apri app</b> → scegli <b>WaterH</b>. Tocca la borraccia e aspetta il numero grande di oggi.</li>
+            <li>Fai uno <b>screenshot</b> (tasto laterale + volume su), poi torna ai Comandi rapidi.</li>
+            <li>Azione <b>Ottieni ultimi screenshot</b> (1) → <b>Estrai testo dall'immagine</b>.</li>
+            <li>Azione <b>Trova testo</b> con espressione regolare <code>\d+</code> sul testo estratto, poi <b>Ottieni elemento dall'elenco</b>: scegli il numero grande di oggi (non l'obiettivo 2000, non la batteria).</li>
+            <li>Azione <b>URL</b>: <code>https://catsip-forenaki-archs-projects.vercel.app/?ml=</code> seguito dalla variabile col numero e <code>&amp;source=shortcut</code>.</li>
+            <li>Azione <b>Apri URL</b>. CatSip si apre e ti chiede conferma: niente viene salvato senza il tuo tocco.</li>
+          </ol>
+          <p class="muted small">Variante senza screenshot: il Comando chiede
+          "Quanti ml hai bevuto oggi?" (<b>Chiedi input</b>, numero) e apre lo
+          stesso URL. Meno magico, zero errori di lettura.</p>
+        </details>
+        <details class="guide"><summary>🏷️ Tag NFC, Back Tap, pulsante Azione</summary>
+          <p class="muted small">In <b>Comandi rapidi → Automazione</b> puoi
+          avviare "Aggiorna CatSip" toccando un <b>tag NFC</b> vicino alla
+          borraccia o al frigo, con il <b>doppio/triplo tocco sul retro</b>
+          (Impostazioni → Accessibilità → Tocco → Tocco posteriore), col
+          <b>pulsante Azione</b> o a orari fissi. Le automazioni a orario
+          possono anche solo aprire WaterH e ricordarti lo screenshot.</p>
+        </details>
+        <details class="guide"><summary>❤️ Apple Salute e condivisione: la verità</summary>
+          <p class="muted small">WaterH scrive l'acqua in <b>Apple Salute</b>,
+          ma una web app non può leggerla: Salute è riservata alle app
+          native. Servirebbe una versione CatSip su App Store. Anche la
+          <b>condivisione screenshot → CatSip</b> su iPhone non esiste per le
+          web app (su Android invece sì: condividi lo screenshot e i gatti
+          investigano). Su iPhone la via è il Comando rapido qui sopra, o lo
+          screenshot caricato a mano in Home.</p>
+        </details>
+      </div>
+      <div class="card glass">
         <h3>🔔 Promemoria acqua</h3>
         <div id="notify-box"></div>
       </div>
@@ -147,7 +190,7 @@
         <h3>⚙️ Profilo &amp; obiettivo</h3>
         <div id="profile-box"></div>
         <label class="field">Obiettivo manuale (ml)
-          <span class="row"><input id="goal-override" type="number" min="500" max="6000" step="50">
+          <span class="row"><input id="goal-override" type="number" min="500" max="6000" step="50" inputmode="numeric">
           <button class="btn" id="btn-goal">Salva</button></span>
         </label>
         <div class="row wrap">
@@ -160,13 +203,13 @@
   </div>
 </main>
 
-<nav id="tabbar" class="glass" aria-label="Navigazione principale">
+<nav id="tabbar" class="glass" aria-label="Navigazione principale" role="tablist">
   <div id="tab-pill" aria-hidden="true"></div>
-  <button class="tab" data-go="0"><span class="tab-ico">💧</span><span>Home</span></button>
-  <button class="tab" data-go="1"><span class="tab-ico">🏠</span><span>Stanza</span></button>
-  <button class="tab" data-go="2"><span class="tab-ico">🎰</span><span>Gacha</span></button>
-  <button class="tab" data-go="3"><span class="tab-ico">🛍️</span><span>Shop</span></button>
-  <button class="tab" data-go="4"><span class="tab-ico">🎨</span><span>Avatar</span></button>
+  <button class="tab" role="tab" id="tab-home" aria-controls="panel-home" aria-selected="true" data-go="0"><span class="tab-ico">💧</span><span>Home</span></button>
+  <button class="tab" role="tab" id="tab-room" aria-controls="panel-room" aria-selected="false" data-go="1"><span class="tab-ico">🏠</span><span>Stanza</span></button>
+  <button class="tab" role="tab" id="tab-gacha" aria-controls="panel-gacha" aria-selected="false" data-go="2"><span class="tab-ico">🎰</span><span>Gacha</span></button>
+  <button class="tab" role="tab" id="tab-shop" aria-controls="panel-shop" aria-selected="false" data-go="3"><span class="tab-ico">🛍️</span><span>Shop</span></button>
+  <button class="tab" role="tab" id="tab-profile" aria-controls="panel-profile" aria-selected="false" data-go="4"><span class="tab-ico">🎨</span><span>Avatar</span></button>
 </nav>
 
 <div id="modal-root"></div>
@@ -176,6 +219,8 @@
 <script src="assets/js/state.js" defer></script>
 <script src="assets/js/ocr.js" defer></script>
 <script src="assets/js/notify.js" defer></script>
+<script src="assets/js/bottle.js" defer></script>
+<script src="assets/js/input.js" defer></script>
 <script src="assets/js/app.js" defer></script>
 </body>
 </html>

@@ -11,7 +11,10 @@ module.exports = async function handler(req, res) {
   const url = new URL(req.url || "/", "http://localhost");
   const dryRun = url.searchParams.get("dryRun") === "1";
   const now = Date.now();
-  const records = await store.getAll();
+  let records;
+  try { records = await store.getAll(); }
+  catch (e) { return P.sendJson(res, 502, { ok: false, error: "storage-unavailable" }); }
+  if (!Array.isArray(records)) records = [];
   const decisions = [];
   let sent = 0, pruned = 0, failed = 0;
   let webpush = null;
@@ -21,6 +24,10 @@ module.exports = async function handler(req, res) {
     webpush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
   }
   for (const record of records) {
+    if (!record || !record.id || !record.subscription) {
+      decisions.push({ id: (record && record.id) || null, due: false, reason: "malformed-record" });
+      continue;
+    }
     const d = P.dueDecision(record, now);
     decisions.push({ id: record.id, due: d.due, reason: d.reason });
     if (!d.due || dryRun) continue;
@@ -29,13 +36,15 @@ module.exports = async function handler(req, res) {
         title: "CatSip 🐱💧", body: d.body, url: "./?src=push"
       }), { TTL: 3600, urgency: "normal" });
       record.lastNotifiedAt = now; record.failures = 0; record.updatedAt = now;
-      await store.put(record); sent++;
+      // A failed bookkeeping write after a successful send must not abort
+      // the remaining records (worst case: one duplicate next run).
+      await store.put(record).catch(() => {}); sent++;
     } catch (e) {
       const code = e && e.statusCode;
-      if (code === 404 || code === 410) { await store.remove(record.id); pruned++; }
+      if (code === 404 || code === 410) { await store.remove(record.id).catch(() => {}); pruned++; }
       else {
         failed++; record.failures = (record.failures || 0) + 1; record.updatedAt = now;
-        if (record.failures >= 10) { await store.remove(record.id); pruned++; }
+        if (record.failures >= 10) { await store.remove(record.id).catch(() => {}); pruned++; }
         else await store.put(record).catch(() => {});
       }
     }

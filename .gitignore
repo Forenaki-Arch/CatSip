@@ -7,3 +7,7 @@ dist/
 *.log
 .env*.secrets
 .env.local.secrets
+# Local overnight work log: never push
+NIGHT-LOG.md
+# Tesseract language data downloaded by OCR tests (multi-MB)
+*.traineddata

@@ -2,10 +2,9 @@
 "use strict";
 process.env.CATSIP_PUSH_MEMORY = "1";
 process.env.CRON_SECRET = "test-secret";
-const webpush = require("web-push");
-const keys = webpush.generateVAPIDKeys();
-process.env.VAPID_PUBLIC_KEY = keys.publicKey;
-process.env.VAPID_PRIVATE_KEY = keys.privateKey;
+// web-push v4 is ESM-only: dynamic import inside the async runner below
+// (require() only happens to work on newer Node, not on Vercel's runtime).
+let keys = null;
 process.env.VAPID_SUBJECT = "mailto:test@example.com";
 
 const P = require("../api/_lib/push");
@@ -39,6 +38,10 @@ const T23 = Date.UTC(2026, 11, 11, 23, 30);
 const T07 = Date.UTC(2026, 11, 11, 7, 0);
 
 (async function () {
+  const webpush = await import("web-push");
+  keys = webpush.generateVAPIDKeys();
+  process.env.VAPID_PUBLIC_KEY = keys.publicKey;
+  process.env.VAPID_PRIVATE_KEY = keys.privateKey;
   /* due logic */
   const rec = (state, lastNotifiedAt) => ({ id: "x", subscription: sub, state, lastNotifiedAt: lastNotifiedAt || 0 });
   const st = (over) => P.validateState(Object.assign({}, baseState, { date: "2026-12-11" }, over || {}));
@@ -57,6 +60,10 @@ const T07 = Date.UTC(2026, 11, 11, 7, 0);
     /500\/2000/.test(P.dueDecision(rec(st()), T10).body));
   check("invalid subscription rejected", P.validateSubscription({ endpoint: "http://x", keys: {} }) === null);
   check("state clamped", P.validateState({ intervalMin: 99999, goal: -5 }).intervalMin === 720);
+  check("far-future lastNotifiedAt does not mute forever",
+    P.dueDecision(rec(st(), T10 + 7 * 86400000), T10).due === true);
+  check("far-future lastDrinkAt does not smart-skip forever",
+    P.dueDecision(rec(st({ lastDrinkAt: T10 + 7 * 86400000 })), T10).due === true);
 
   /* handlers with in-memory store */
   const config = require("../api/push/config");

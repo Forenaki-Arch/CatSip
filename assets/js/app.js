@@ -1,7 +1,7 @@
 /* CatSip — UI: swipe tabs, home, room, gacha, shop, studio, partner */
 (function () {
   "use strict";
-  var S = window.CatSipState, D = window.CatSipData;
+  var S = window.CatSipState, D = window.CatSipData, IN = window.CatSipInput;
   var st = S.get();
   function $(s, r) { return (r || document).querySelector(s); }
   function $$(s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); }
@@ -202,14 +202,33 @@
   }
   /* ---------- modal ---------- */
   var lastFocus = null;
+  function setBackgroundInert(on) {
+    // While a dialog is open the page behind it must not take focus/clicks.
+    $$(".topbar,#viewport,#tabbar").forEach(function (el) {
+      el.inert = !!on;
+      if (on) el.setAttribute("aria-hidden", "true");
+      else el.removeAttribute("aria-hidden");
+    });
+  }
   function modal(html, opts) {
     opts = opts || {};
     var root = $("#modal-root");
     lastFocus = document.activeElement;
     root.innerHTML = '<div class="modal-back"><div class="modal glass" role="dialog" aria-modal="true">' + html + "</div></div>";
     document.body.classList.add("modal-open"); modal.stickyOpen = !!opts.sticky;
+    setBackgroundInert(true);
     var back = $(".modal-back", root);
     if (!opts.sticky) back.addEventListener("click", function (e) { if (e.target === e.currentTarget) closeModal(); });
+    // Focus trap: Tab cycles inside the dialog instead of escaping behind it.
+    back.addEventListener("keydown", function (e) {
+      if (e.key !== "Tab") return;
+      var focusable = $$("button:not([disabled]),input,select,textarea,a[href],[tabindex]", back)
+        .filter(function (el) { return el.getClientRects().length > 0 || el === document.activeElement; });
+      if (!focusable.length) return;
+      var first = focusable[0], last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    });
     var first = $("button,input,select", back);
     if (first) setTimeout(function () { try { first.focus({ preventScroll: true }); } catch (e) {} }, 60);
     return $(".modal", root);
@@ -217,6 +236,7 @@
   function closeModal() {
     var root = $("#modal-root"), back = $(".modal-back", root);
     document.body.classList.remove("modal-open"); modal.stickyOpen = false;
+    setBackgroundInert(false); // before restoring focus to the opener
     if (!back) { root.innerHTML = ""; return; }
     if (st.settings.reducedMotion) { root.innerHTML = ""; }
     else {
@@ -251,6 +271,9 @@
     $("#avatars").innerHTML = html;
     $("#ml-now").textContent = st.day.ml; $("#ml-goal").textContent = S.goalMl();
     setFill($("#progress-fill"), pct); $("#pct-label").textContent = pct + "%";
+    var bar = $("#progress-bar");
+    if (bar) { bar.setAttribute("aria-valuenow", String(pct));
+      bar.setAttribute("aria-valuetext", st.day.ml + " di " + S.goalMl() + " ml, " + pct + "%"); }
     $("#hero-msg").textContent = pct >= 100 ? "Obiettivo raggiunto! I gatti fanno le fusa. 🎉"
       : pct >= 75 ? "Quasi fatto, ultimo sprint!" : pct >= 50 ? "Metà strada, bravissimo/a."
       : pct >= 25 ? "Buon inizio, continua così." : "Un sorso alla volta, i gatti guardano.";
@@ -264,15 +287,13 @@
   function dateKey(d) { var m = d.getMonth() + 1, day = d.getDate();
     return d.getFullYear() + "-" + (m < 10 ? "0" : "") + m + "-" + (day < 10 ? "0" : "") + day; }
   function mlOn(key) { return key === S.today() ? st.day.ml : (st.history[key] || 0); }
-  function streakDays() {
-    var goal = S.goalMl(), n = 0, d = new Date();
-    if (mlOn(dateKey(d)) < goal) d.setDate(d.getDate() - 1); // today still in progress
-    while (mlOn(dateKey(d)) >= goal) { n++; d.setDate(d.getDate() - 1); }
-    return n;
-  }
+  // Each day judged against the goal that applied then (state.js).
+  function streakDays() { return S.streaks().current; }
+  function bestStreakDays() { return S.streaks().best; }
   var statsSig = "";
   function renderStats() {
-    var goal = S.goalMl(), sig = st.day.ml + "|" + goal + "|" + Object.keys(st.history).length;
+    var goal = S.goalMl(), sig = st.day.ml + "|" + goal + "|" +
+      JSON.stringify(st.history) + JSON.stringify(st.historyGoals);
     if (sig === statsSig) return; statsSig = sig;
     var streak = streakDays();
     $("#streak-label").textContent = "🔥 " + streak;
@@ -282,7 +303,7 @@
     var days = ["Dom","Lun","Mar","Mer","Gio","Ven","Sab"], cols = "", i, d, ml, h;
     for (i = 6; i >= 0; i--) {
       d = new Date(); d.setDate(d.getDate() - i); ml = mlOn(dateKey(d));
-      h = Math.max(4, Math.min(100, Math.round(ml / goal * 100)));
+      h = Math.max(4, Math.min(100, Math.round(ml / S.goalOn(dateKey(d)) * 100)));
       cols += '<div class="week-col"><b>' + (ml ? (ml >= 1000 ? (ml / 1000).toFixed(1).replace(".", ",") + "L" : ml) : "·") +
         '</b><div class="week-bar' + (i === 0 ? " today" : "") + '" style="height:' + h + '%"></div><small>' +
         days[d.getDay()] + "</small></div>";
@@ -291,8 +312,9 @@
     var cal = "";
     for (i = 27; i >= 0; i--) {
       d = new Date(); d.setDate(d.getDate() - i); ml = mlOn(dateKey(d));
-      cal += '<div class="cal-day' + (ml >= goal ? " hit" : ml > 0 ? " partial" : "") +
-        (i === 0 ? " today" : "") + '" title="' + dateKey(d) + ": " + ml + ' ml">' + d.getDate() + "</div>";
+      cal += '<div class="cal-day' + (ml >= S.goalOn(dateKey(d)) ? " hit" : ml > 0 ? " partial" : "") +
+        (i === 0 ? " today" : "") + '" title="' + dateKey(d) + ": " + ml + " / " +
+        S.goalOn(dateKey(d)) + ' ml">' + d.getDate() + "</div>";
     }
     $("#streak-cal").innerHTML = cal;
   }
@@ -304,9 +326,9 @@
   }
   var BADGES = [
     ["first-sip","💧","Primo sorso","Registra la prima acqua",function(){return lifetimeMl()>0;}],
-    ["goal-1","🎯","Obiettivo!","Raggiungi il 100% un giorno",function(){return S.pct()>=100||Object.keys(st.history).some(function(k){return st.history[k]>=S.goalMl();});}],
-    ["streak-3","🔥","In serie","3 giorni di streak",function(){return streakDays()>=3;}],
-    ["streak-7","🌋","Inarrestabile","7 giorni di streak",function(){return streakDays()>=7;}],
+    ["goal-1","🎯","Obiettivo!","Raggiungi il 100% un giorno",function(){return S.pct()>=100||Object.keys(st.history).some(function(k){return st.history[k]>=S.goalOn(k);});}],
+    ["streak-3","🔥","In serie","3 giorni di streak",function(){return bestStreakDays()>=3;}],
+    ["streak-7","🌋","Inarrestabile","7 giorni di streak",function(){return bestStreakDays()>=7;}],
     ["litres-10","🪣","10 litri","10 L bevuti in totale",function(){return lifetimeMl()>=10000;}],
     ["litres-50","🌊","50 litri","50 L bevuti in totale",function(){return lifetimeMl()>=50000;}],
     ["cat-1","🐱","Primo gatto","Trova il tuo primo gatto",function(){return ownedIds().length>=1;}],
@@ -321,6 +343,12 @@
     ["partner","💞","In coppia","Collega il partner",function(){return !!st.partner.linked;}]
   ];
   function checkBadges(announce) {
+    // Unknown badge ids from a tampered/older save must not inflate the count.
+    var known = {};
+    BADGES.forEach(function (b) { known[b[0]] = true; });
+    Object.keys(st.badges).forEach(function (k) {
+      if (!known[k]) delete st.badges[k];
+    });
     var fresh = [];
     BADGES.forEach(function (b) {
       if (!st.badges[b[0]] && b[4]()) { st.badges[b[0]] = Date.now(); fresh.push(b); }
@@ -344,37 +372,63 @@
     }).join("");
   }
   function ownedIds() { return Object.keys(st.owned).map(Number); }
+  var roomSig = "";
   function renderRoom() {
-    if (!st.activeCats.length) st.activeCats = ownedIds().slice(0, 6);
+    if (S.applyRoomDecay()) S.save();
+    // Rebuilding the room on every renderAll (e.g. adding water) reset the
+    // wandering cats and stole keyboard focus: rebuild only on real change.
+    var sig = st.room.skin + "|" + st.activeCats.join(",") + "|" +
+      st.activeCats.map(function (cid) {
+        var c = D.catById(cid); return c ? catName(c) + ":" + (st.owned[cid] || 0) : "?";
+      }).join("|") + "|" + (ownedIds().length > 0);
+    if (sig === roomSig) { renderRoomBars(); return; }
+    roomSig = sig;
     var room = $("#room");
     room.className = "room" + (st.room.skin !== "default" ? " skin-" + st.room.skin : "");
     $("#room-skin-label").textContent = st.room.skin === "zen" ? "· Giardino Zen 🎋"
       : st.room.skin === "sunset" ? "· Terrazza al Tramonto 🌇" : "";
+    var skinBtn = $("#btn-skin-default");
+    if (skinBtn) skinBtn.hidden = st.room.skin === "default";
     var catsHtml = st.activeCats.map(function (cid, i) {
       var cat = D.catById(cid); if (!cat) return "";
       var x = 14 + (i * 52) % 300, y = -((i % 3) * 36);
-      return '<div class="room-cat" data-pet="' + cid + '" data-x="' + x + '" data-y="' + y +
-        '" style="transform:translate3d(' + x + "px," + y + 'px,0)" title="' + esc(catName(cat)) + '">' +
+      return '<div class="room-cat" role="button" tabindex="0" data-pet="' + cid +
+        '" data-x="' + x + '" data-y="' + y +
+        '" style="transform:translate3d(' + x + "px," + y + 'px,0)" title="' + esc(catName(cat)) +
+        '" aria-label="Accarezza ' + esc(catName(cat)) + '">' +
         '<span class="heart">💗</span>' + catSVG(cat) + "</div>";
     }).join("");
-    room.innerHTML = (catsHtml || '<p class="muted" style="padding:18px">Nessun gatto ancora: fai una estrazione nel Gacha! 🎰</p>') +
+    var emptyMsg = ownedIds().length
+      ? "Stanza vuota: scegli fino a 6 gatti dall'album nel Gacha 🐾"
+      : "Nessun gatto ancora: fai una estrazione nel Gacha! 🎰";
+    room.innerHTML = (catsHtml || '<p class="muted" style="padding:18px">' + emptyMsg + "</p>") +
       '<div class="bowl food" title="Ciotola cibo">🥣</div><div class="bowl water" title="Ciotola acqua">💧</div>';
     $$(".room-cat", room).forEach(function (el) {
-      el.addEventListener("click", function () {
-        st.xp += 2; st.counters.pets = (st.counters.pets || 0) + 1; st.room.happiness = Math.min(100, st.room.happiness + 3); S.save();
+      function pet() {
+        if (!guard("pet:" + el.dataset.pet, 300)) return;
+        st.counters.pets = (st.counters.pets || 0) + 1;
+        // XP only while happiness actually rises: no infinite petting farm.
+        var gained = st.room.happiness < 100;
+        if (gained) { st.xp += 2; st.room.happiness = Math.min(100, st.room.happiness + 3); }
+        S.save();
         el.classList.remove("petted"); void el.offsetWidth; el.classList.add("petted");
-        beep(880); toast("Fusa! +2 XP 💗"); checkBadges(true); renderWallet(); renderRoomBars();
+        beep(880); toast(gained ? "Fusa! +2 XP 💗" : "Fusa a volontà 💗");
+        checkBadges(true); renderWallet(); renderRoomBars();
+      }
+      el.addEventListener("click", pet);
+      el.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pet(); }
       });
     });
     renderRoomBars();
     $("#active-cats").innerHTML = st.activeCats.length ? st.activeCats.map(function (cid) {
       var c = D.catById(cid); if (!c) return ""; return '<span class="chip">' + esc(catName(c)) + " " + "⭐".repeat(Math.min(5, st.owned[cid] || 1)) + "</span>";
-    }).join("") : '<span class="muted">—</span>';
+    }).join("") : '<span class="muted">Nessuno in stanza — tocca un gatto nell\'album per aggiungerlo.</span>';
   }
   function renderRoomBars() {
     var r = st.room;
     $("#room-bars").innerHTML = [["🍗 Fame (sazietà)", r.hunger], ["💧 Sete (idratazione)", r.thirst], ["💗 Felicità", r.happiness]]
-      .map(function (b) { return '<div class="bar-row"><span>' + b[0] + '</span><div class="progress"><div class="fill" style="transform:scaleX(' + b[1] / 100 + ')"></div></div><b>' + b[1] + "%</b></div>"; }).join("");
+      .map(function (b) { return '<div class="bar-row"><span>' + b[0] + '</span><div class="progress" role="progressbar" aria-label="' + b[0] + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + b[1] + '"><div class="fill" style="transform:scaleX(' + b[1] / 100 + ')"></div></div><b>' + b[1] + "%</b></div>"; }).join("");
   }
   var albumBuilt = false;
   function renderGacha() {
@@ -402,6 +456,9 @@
       el.dataset.sig = sig;
       el.classList.toggle("locked", !have);
       el.title = have ? catName(cat) : "???";
+      el.setAttribute("aria-label", have
+        ? catName(cat) + ", " + cat.rarityLabel
+        : "Gatto misterioso, non ancora trovato");
       $(".album-art", el).innerHTML = catSVG(cat, !have);
       $(".stars", el).textContent = have && st.owned[cat.id] > 1 ? "⭐".repeat(Math.min(5, st.owned[cat.id])) : "";
     });
@@ -417,10 +474,30 @@
       "<p>" + (have ? esc(cat.description) : "Non ancora trovato. Bevi, guadagna token, estrai!") + "</p>" +
       (have ? '<label class="field">Soprannome tuo<input id="cat-nick" type="text" maxlength="24" value="' +
         esc(st.catNames[cat.id] || "") + '" placeholder="' + esc(cat.name) + '"></label>' +
-        '<div class="row center" style="margin-top:12px"><button class="btn primary" id="cat-save">Salva nome</button>' +
-        '<button class="btn ghost" id="cat-close">Chiudi</button></div>'
+        '<div class="row center wrap" style="margin-top:12px"><button class="btn primary" id="cat-save">Salva nome</button>' +
+        '<button class="btn" id="cat-room">' +
+        (st.activeCats.indexOf(cat.id) > -1 ? "🏠 Togli dalla stanza" : "🏠 Metti in stanza") +
+        '</button><button class="btn ghost" id="cat-close">Chiudi</button></div>'
         : '<button class="btn primary" id="cat-close">Chiudi</button>'));
     $("#cat-close", m).addEventListener("click", closeModal);
+    var nickInput = $("#cat-nick", m);
+    if (nickInput) nickInput.addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); var b = $("#cat-save", m); if (b) b.click(); }
+    });
+    var roomBtn = $("#cat-room", m);
+    if (roomBtn) roomBtn.addEventListener("click", function () {
+      var i = st.activeCats.indexOf(cat.id);
+      if (i > -1) {
+        st.activeCats.splice(i, 1);
+        toast("🐾 " + catName(cat) + " riposa fuori dalla stanza.");
+      } else if (st.activeCats.length >= 6) {
+        toast("Stanza piena (6 gatti): togliene uno prima 🏠"); return;
+      } else {
+        st.activeCats.push(cat.id);
+        toast("🏠 " + catName(cat) + " è in stanza!");
+      }
+      S.save(); closeModal(); renderRoom(); syncHeight(false);
+    });
     var saveBtn = $("#cat-save", m);
     if (saveBtn) saveBtn.addEventListener("click", function () {
       var v = $("#cat-nick", m).value.trim().slice(0, 24);
@@ -445,11 +522,25 @@
         btn.addEventListener("click", function () {
           if (!guard("buy:" + btn.dataset.buy, 450)) return;
           var item = D.shop.filter(function (i) { return i.id === btn.dataset.buy; })[0];
-          if (!item || st.points < item.price || S.level() < item.minLevel) return;
+          if (!item || S.level() < item.minLevel) return;
+          // Owned room skins re-apply for free; never charge twice for a skin.
+          if (item.type === "skin" && st.inventory[item.id] > 0) {
+            st.room.skin = item.id; S.save(); beep(740);
+            toast("🏠 Stanza: " + item.name.replace(/^Skin stanza: /, ""));
+            renderShop(); renderRoom(); renderWallet(); return;
+          }
+          if (st.points < item.price) return;
           st.points -= item.price;
-          if (item.type === "skin") { st.room.skin = item.id; toast("Skin stanza applicata: " + item.name); }
+          // XP only the first time an item is owned: repeat kibble buys
+          // must not farm Keeper levels.
+          var firstBuy = !(st.inventory[item.id] > 0);
+          if (item.type === "skin") {
+            st.room.skin = item.id; st.inventory[item.id] = 1;
+            toast("Skin stanza applicata: " + item.name);
+          }
           else st.inventory[item.id] = (st.inventory[item.id] || 0) + 1;
-          st.xp += 5; S.save(); beep(740); toast(item.icon + " " + item.name + " acquistato!");
+          if (firstBuy) st.xp += 5;
+          S.save(); beep(740); toast(item.icon + " " + item.name + " acquistato!");
           checkBadges(true); renderShop(); renderRoom(); renderWallet();
         });
       });
@@ -457,12 +548,20 @@
     $$(".shop-item", grid).forEach(function (el) {
       var item = D.shop.filter(function (i) { return i.id === el.dataset.item; })[0];
       var locked = lvl < item.minLevel, afford = st.points >= item.price;
-      el.classList.toggle("locked", locked);
-      $(".price", el).textContent = locked ? "🔒 Livello " + item.minLevel : item.price + " 💧";
+      var ownedSkin = item.type === "skin" && st.inventory[item.id] > 0;
+      var activeSkin = ownedSkin && st.room.skin === item.id;
+      el.classList.toggle("locked", locked && !ownedSkin);
+      $(".price", el).textContent = ownedSkin
+        ? (activeSkin ? "✓ In uso" : "Già tua")
+        : locked ? "🔒 Livello " + item.minLevel : item.price + " 💧";
       var btn = $("[data-buy]", el);
-      btn.disabled = locked || !afford;
-      btn.classList.toggle("primary", afford && !locked);
+      btn.textContent = activeSkin ? "In uso ✓" : ownedSkin ? "Applica" : "Compra";
+      btn.disabled = activeSkin || (!ownedSkin && (locked || !afford));
+      btn.classList.toggle("primary", ownedSkin ? !activeSkin : afford && !locked);
     });
+    var invSig = JSON.stringify(st.inventory);
+    if (invSig === renderShop._invSig) return;
+    renderShop._invSig = invSig;
     var inv = Object.keys(st.inventory).filter(function (k) {
       return st.inventory[k] > 0 && D.shop.some(function (i) { return i.id === k; });
     });
@@ -540,6 +639,12 @@
           if (studioCat === tab.dataset.cat) return;
           studioCat = tab.dataset.cat; beep(540); renderStudioPanel(); syncHeight();
         });
+        tab.addEventListener("keydown", function (e) {
+          if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+          var all = $$(".cat-tab", preview), i = all.indexOf(tab);
+          var next = all[(i + (e.key === "ArrowRight" ? 1 : all.length - 1)) % all.length];
+          e.preventDefault(); next.focus(); next.click();
+        });
       });
       $("#fill-slider").addEventListener("input", function (e) {
         previewFill = Number(e.target.value); updateStudioPreview(false);
@@ -582,7 +687,8 @@
       ? "<p><b>" + esc(p.name) + "</b> · " + p.age + " anni · " + p.weight + " kg · " + p.height + " cm<br>" +
         "Obiettivo: <b>" + p.goal + " ml</b> (stagionale) · Livello Keeper " + S.level() + " · " + st.xp + " XP</p>"
       : '<p class="muted">Completa il profilo per un obiettivo su misura.</p>';
-    $("#goal-override").value = S.goalMl();
+    var goalInput = $("#goal-override");
+    if (document.activeElement !== goalInput) goalInput.value = S.goalMl();
     $("#btn-sound").textContent = st.settings.sound ? "🔊 Suoni: on" : "🔇 Suoni: off";
     renderNotify();
     renderPartner();
@@ -638,11 +744,15 @@
       });
       return;
     }
+    // A re-render (sound toggle, studio…) must not eat a half-typed code.
+    var prevCode = $("#partner-code", box), prevName = $("#partner-name", box);
+    var keepCode = prevCode ? prevCode.value : "", keepName = prevName ? prevName.value : "";
     box.innerHTML = '<p class="muted">Il mio QR / codice (valido per il pairing con consenso):</p>' +
       '<div class="qr-box" id="qr-box"></div><p style="text-align:center"><b>' + myCode() + "</b></p>" +
-      '<label class="field">Codice del partner<input id="partner-code" type="text" placeholder="CAT-XXXXXX" autocomplete="off"></label>' +
-      '<label class="field">Nome del partner<input id="partner-name" type="text" placeholder="es. Alessia" autocomplete="off"></label>' +
+      '<label class="field">Codice del partner<input id="partner-code" type="text" maxlength="20" placeholder="CAT-XXXXXX" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>' +
+      '<label class="field">Nome del partner<input id="partner-name" type="text" maxlength="40" placeholder="es. Giulia" autocomplete="off"></label>' +
       '<button class="btn primary" id="btn-link" style="margin-top:10px">Scansiona / collega</button>';
+    $("#partner-code").value = keepCode; $("#partner-name").value = keepName;
     drawQR($("#qr-box"), "catsip://pair/" + myCode());
     $("#btn-link").addEventListener("click", function () {
       var code = $("#partner-code").value.trim().toUpperCase();
@@ -659,6 +769,11 @@
         S.save(); closeModal(); confetti(); beep(990);
         toast("Collegati! Sinergia attiva in Home 💞");
         renderPartner(); renderHome();
+      });
+    });
+    ["#partner-code", "#partner-name"].forEach(function (sel) {
+      $(sel).addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); $("#btn-link").click(); }
       });
     });
   }
@@ -681,16 +796,23 @@
     if (!guard("poke", 600)) return;
     st.counters.pokes = (st.counters.pokes || 0) + 1;
     beep(1040); toast("👉 Poke inviato a " + (st.partner.name || "partner") + ": bevi un sorso! 💧");
-    st.partner.ml = Math.min(st.partner.goal, st.partner.ml + 100); S.save(); renderHome();
+    // Simulated partner progress at most once per 30 min: no poke farming.
+    if (Date.now() - (st.partner.lastPokeAt || 0) >= 30 * 60000) {
+      st.partner.lastPokeAt = Date.now();
+      st.partner.ml = Math.min(st.partner.goal, st.partner.ml + 100);
+    }
+    S.save(); renderHome();
   }
   function renderAll() {
-    renderHome(); renderRoom(); renderGacha(); renderShop(); renderStudio(); syncHeight();
+    renderHome(); renderRoom(); renderGacha(); renderShop(); renderStudio(); renderBottle(); syncHeight();
   }
   /* ---------- water actions ---------- */
   function applyWater(result) {
     if (result.error) { toast("⚠️ " + result.error); return; }
     beep(result.delta > 0 ? 760 : 440);
     if (result.pointsEarned) toast("+" + result.delta + " ml · +" + result.pointsEarned + " punti 💧");
+    else if (result.delta > 0 && result.creditedDelta === 0)
+      toast("Totale aggiornato: " + st.day.ml + " ml (già conteggiato oggi)");
     else if (result.delta > 0) toast("+" + result.delta + " ml 💧");
     else toast("Totale aggiornato: " + st.day.ml + " ml (nessun punto extra)");
     checkBadges(true);
@@ -704,6 +826,9 @@
   $$("[data-add]").forEach(function (b) {
     b.addEventListener("click", function () { if (guard("add:" + b.dataset.add, 300)) applyWater(S.addWater(Number(b.dataset.add))); });
   });
+  $("#manual-ml").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); $("#btn-manual").click(); }
+  });
   $("#btn-manual").addEventListener("click", function () {
     if (!guard("manual", 400)) return;
     var v = $("#manual-ml").value;
@@ -715,6 +840,9 @@
   $("#ocr-file").addEventListener("change", function (e) {
     var file = e.target.files && e.target.files[0];
     e.target.value = "";
+    processOcrFile(file);
+  });
+  function processOcrFile(file) {
     if (!file || ocrBusy) return;
     if (file.type && file.type.indexOf("image/") !== 0) { toast("⚠️ Scegli uno screenshot WaterH per far investigare i gatti."); return; }
     if (file.size > 15 * 1024 * 1024) { toast("⚠️ Immagine troppo grande (max 15 MB)."); return; }
@@ -725,7 +853,7 @@
     var thoughts = ["Hmm… dove sono i ml? 🔍", "Sniff sniff… acqua rilevata 💧",
       "Quel numero è sospetto… 🐾", "Quasi… i baffi vibrano! ✨"];
     var scanModal = modal(
-      "<h3>🔍 Detecting water…</h3>" +
+      "<h3>🔍 I gatti investigano…</h3>" +
       '<div class="scan-stage">' +
         (previewUrl ? '<img class="scan-img" src="' + previewUrl + '" alt="Screenshot WaterH">' : "") +
         '<div class="scan-line" aria-hidden="true"></div>' +
@@ -758,8 +886,8 @@
         headline = "🐱 I gatti non hanno trovato i ml";
         sub = "Nessun problema: inserisci il totale di oggi e ci pensiamo noi.";
       } else if (delta > 0) {
-        headline = "🎉 Found it! +" + delta + " ml";
-        sub = "Totale di oggi: <b>" + ml + " ml</b>. The cats approve — now take some sips! 💧";
+        headline = "🎉 Trovati! +" + delta + " ml";
+        sub = "Totale di oggi: <b>" + ml + " ml</b>. I gatti approvano: ora qualche sorso! 💧";
       } else if (delta === 0) {
         headline = "🐾 Già tutto contato";
         sub = "Sei a <b>" + ml + " ml</b> oggi. I gatti dicono: un altro sorso non guasta.";
@@ -776,12 +904,15 @@
             }).join("") + "</div>"
           : "") +
         '<label class="field">Totale bevuto oggi (ml)' +
-        '<input id="ocr-ml" type="number" min="0" max="10000" value="' + esc(ml) + '"></label>' +
+        '<input id="ocr-ml" type="number" min="0" max="10000" inputmode="numeric" value="' + esc(ml) + '"></label>' +
         '<p class="muted small">I punti crescono solo con i nuovi ml bevuti.</p>' +
         '<div class="row center" style="margin-top:12px"><button class="btn primary" id="ocr-yes">Conferma 💧</button>' +
         '<button class="btn ghost" id="ocr-no">Annulla</button></div>');
       $$(".ocr-chip", mm).forEach(function (chip) {
         chip.addEventListener("click", function () { $("#ocr-ml", mm).value = chip.dataset.ml; });
+      });
+      $("#ocr-ml", mm).addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); $("#ocr-yes", mm).click(); }
       });
       $("#ocr-no", mm).addEventListener("click", closeModal);
       $("#ocr-yes", mm).addEventListener("click", function () {
@@ -790,7 +921,70 @@
         applyWater(S.setWaterTotal(Number(v)));
       });
     }
-  });
+  }
+  /* ---------- input assistito: deep link ?ml=, Comandi rapidi, condivisione ---------- */
+  var pendingInput = null;
+  function confirmDeepLink(link) {
+    if (!link) return;
+    if (link.kind === "invalid") {
+      toast("🐱 Valore ricevuto non valido: controlla il Comando rapido.");
+      return;
+    }
+    if (link.kind === "shared-image") { consumeSharedImage(); return; }
+    var d = IN.confirmDecision(st.day.ml, link.ml);
+    if (!d.ok) { toast("🐱 Valore ricevuto non valido."); return; }
+    var sub = d.delta > 0
+      ? "Totale di oggi: <b>" + d.ml + " ml</b> (+" + d.delta + " ml). Confermi?"
+      : d.isSame
+        ? "Sei già a <b>" + d.ml + " ml</b> oggi. Confermi comunque?"
+        : "È meno del totale attuale (" + d.currentMl + " ml): correggi se serve, poi conferma.";
+    var mm = modal("<h3>💧 Acqua da " + esc(IN.sourceLabel(link.source)) + "</h3><p>" + sub + "</p>" +
+      (link.candidates && link.candidates.length > 1
+        ? '<div class="row wrap center" style="margin:10px 0">' +
+          link.candidates.slice(0, 3).map(function (c) {
+            return '<button type="button" class="chip-btn ocr-chip" data-ml="' + c.value + '">' +
+              c.value + " ml</button>";
+          }).join("") + "</div>"
+        : "") +
+      '<label class="field">Totale bevuto oggi (ml)' +
+      '<input id="dl-ml" type="number" min="0" max="10000" inputmode="numeric" value="' + d.ml + '"></label>' +
+      '<p class="muted small">Niente viene salvato senza la tua conferma. ' +
+      'I punti crescono solo con i nuovi ml bevuti.</p>' +
+      '<div class="row center" style="margin-top:12px"><button class="btn primary" id="dl-yes">Conferma 💧</button>' +
+      '<button class="btn ghost" id="dl-no">Annulla</button></div>');
+    $$(".ocr-chip", mm).forEach(function (chip) {
+      chip.addEventListener("click", function () { $("#dl-ml", mm).value = chip.dataset.ml; });
+    });
+    $("#dl-ml", mm).addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); $("#dl-yes", mm).click(); }
+    });
+    $("#dl-no", mm).addEventListener("click", closeModal);
+    $("#dl-yes", mm).addEventListener("click", function () {
+      var v = $("#dl-ml", mm).value; closeModal();
+      if (v === "") { toast("Inserisci i ml totali di oggi."); return; }
+      applyWater(S.setWaterTotal(Number(v)));
+    });
+  }
+  function consumeSharedImage() {
+    if (!("caches" in window)) { toast("🐱 Condivisione non disponibile qui."); return; }
+    caches.open("catsip-share-v1").then(function (c) {
+      return c.match("/__catsip_shared_image__").then(function (res) {
+        if (!res) { toast("🐱 Nessuno screenshot condiviso trovato."); return null; }
+        return c.delete("/__catsip_shared_image__").then(function () { return res.blob(); });
+      });
+    }).then(function (blob) {
+      if (blob) processOcrFile(new File([blob], "screenshot.png", { type: blob.type || "image/png" }));
+    }).catch(function () { toast("🐱 Non riesco a leggere lo screenshot condiviso."); });
+  }
+  function handleIncomingInput() {
+    if (!IN) return;
+    var link = IN.parseDeepLink(location.search);
+    if (!link) return;
+    // Pulisci l'URL: un refresh non deve riproporre la conferma.
+    try { history.replaceState(null, "", location.pathname); } catch (e) {}
+    if (!st.profile) { pendingInput = link; return; } // dopo l'onboarding
+    setTimeout(function () { confirmDeepLink(link); }, 350);
+  }
   /* ---------- gacha ---------- */
   function rollCat() {
     var total = D.rarities.reduce(function (a, r) { return a + r.weight; }, 0);
@@ -810,15 +1004,17 @@
     if (pulling) return;
     if (st.tokens < 1) { toast("Nessun token: compra con 100 punti o raggiungi il 100% oggi."); return; }
     pulling = true; $("#btn-pull").disabled = true;
-    st.tokens -= 1; st.counters.pulls = (st.counters.pulls || 0) + 1; S.save();
+    st.tokens -= 1; st.counters.pulls = (st.counters.pulls || 0) + 1;
+    // Roll + credit NOW, reveal after the shake: closing/reloading the app
+    // mid-animation must never eat the token without giving the cat.
+    var cat = rollCat(), dup = !!st.owned[cat.id];
+    var rarity = D.rarities.filter(function (r) { return r.key === cat.rarity; })[0];
+    if (dup) { st.owned[cat.id] += 1; st.dust += rarity.dust; }
+    else { st.owned[cat.id] = 1; if (st.activeCats.length < 6) st.activeCats.push(cat.id); }
+    st.xp += 10; S.save();
     var cap = $("#capsule"); cap.classList.remove("shaking"); void cap.offsetWidth; cap.classList.add("shaking");
     beep(560);
     setTimeout(function () {
-      var cat = rollCat(), dup = !!st.owned[cat.id];
-      var rarity = D.rarities.filter(function (r) { return r.key === cat.rarity; })[0];
-      if (dup) { st.owned[cat.id] += 1; st.dust += rarity.dust; }
-      else { st.owned[cat.id] = 1; if (st.activeCats.length < 6) st.activeCats.push(cat.id); }
-      st.xp += 10; S.save();
       if (cat.rarity === "epico" || cat.rarity === "leggendario" || cat.rarity === "mitico") confetti();
       beep(cat.rarity === "comune" ? 660 : 990);
       var m = modal('<div class="reveal-cat">' + catSVG(cat) + "</div><h3>" + esc(cat.name) + "</h3>" +
@@ -833,7 +1029,8 @@
   });
   /* ---------- room actions ---------- */
   function useFood() {
-    var foods = ["salmon", "wetfood", "kibble"];
+    // Cheapest first: never burn the gourmet salmon while kibble remains.
+    var foods = ["kibble", "wetfood", "salmon"];
     for (var i = 0; i < foods.length; i++) {
       if (st.inventory[foods[i]] > 0) { st.inventory[foods[i]] -= 1; return foods[i]; }
     }
@@ -841,23 +1038,37 @@
   }
   $("#btn-feed").addEventListener("click", function () {
     if (!guard("btn-feed", 450)) return;
-    if (!useFood()) { toast("Nessun cibo in inventario: passa dallo Shop 🛍️"); return; }
+    if (st.room.hunger >= 100) { toast("🥣 Sono già sazi: cibo conservato per dopo."); return; }
+    var foodId = useFood();
+    if (!foodId) { toast("Nessun cibo in inventario: passa dallo Shop 🛍️"); return; }
+    var food = D.shop.filter(function (i) { return i.id === foodId; })[0];
     st.room.hunger = Math.min(100, st.room.hunger + 35);
     st.room.happiness = Math.min(100, st.room.happiness + 5); st.xp += 3; S.save();
-    beep(620); toast("🥣 Ciotola riempita, gatti felici!"); renderAll();
+    beep(620); toast("🥣 Ciotola riempita (" + (food ? food.name : "cibo") + "), gatti felici!");
+    renderAll();
   });
   $("#btn-water-bowl").addEventListener("click", function () {
     if (!guard("btn-water-bowl", 450)) return;
+    if (st.room.thirst >= 100) { toast("💧 La ciotola è già piena."); return; }
     st.room.thirst = Math.min(100, st.room.thirst + 40); st.xp += 2; S.save();
     beep(700); toast("💧 Acqua fresca per i gatti."); renderAll();
   });
   $("#btn-play").addEventListener("click", function () {
     if (!guard("btn-play", 450)) return;
+    if (st.room.happiness >= 100) { toast("🧶 Sono già felicissimi, lasciali riposare."); return; }
     st.room.happiness = Math.min(100, st.room.happiness + 15);
     st.room.hunger = Math.max(0, st.room.hunger - 5); st.xp += 4; S.save();
     beep(920); toast("🧶 Sessione di gioco completata!"); renderAll();
   });
+  var skinDefaultBtn = $("#btn-skin-default");
+  if (skinDefaultBtn) skinDefaultBtn.addEventListener("click", function () {
+    st.room.skin = "default"; S.save(); beep(540);
+    toast("🏠 Stanza classica ripristinata."); renderRoom(); renderShop();
+  });
   /* ---------- profile actions ---------- */
+  $("#goal-override").addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); $("#btn-goal").click(); }
+  });
   $("#btn-goal").addEventListener("click", function () {
     var v = Number($("#goal-override").value);
     if (!st.profile) { toast("Completa prima l'onboarding."); return; }
@@ -882,9 +1093,9 @@
       reminders: Object.assign({}, st.settings.reminders)
     };
   }
-  function hourOptions(sel) {
+  function hourOptions(sel, allow24) {
     var out = "";
-    for (var h = 0; h < 24; h++)
+    for (var h = 0; h < (allow24 ? 25 : 24); h++)
       out += '<option value="' + h + '"' + (h === sel ? " selected" : "") + ">" +
         (h < 10 ? "0" : "") + h + ":00</option>";
     return out;
@@ -892,6 +1103,7 @@
   function renderNotify() {
     var box = $("#notify-box");
     if (!box || !N) return;
+    var activeId = box.contains(document.activeElement) ? document.activeElement.id : "";
     var cfg = st.settings.reminders, perm = N.permission();
     var ios = N.isIOS(), standalone = N.isStandalone();
     var status, cls;
@@ -910,6 +1122,10 @@
           : "🔔 Le notifiche ad app chiusa si attivano con i promemoria.";
     var intervals = [[30, "Ogni 30 minuti"], [60, "Ogni ora"], [90, "Ogni ora e mezza"],
       [120, "Ogni 2 ore"], [180, "Ogni 3 ore"]];
+    // Preserve a custom interval coming from another version/save instead of
+    // silently showing (and then saving) the first option.
+    if (!intervals.some(function (o) { return o[0] === cfg.intervalMin; }))
+      intervals.push([cfg.intervalMin, "Ogni " + cfg.intervalMin + " minuti"]);
     box.innerHTML =
       '<div class="notify-status ' + cls + '"><span class="dot"></span>' + status + "</div>" +
       '<p class="muted small">' + pushLine + "</p>" +
@@ -928,7 +1144,7 @@
         return '<option value="' + o[0] + '"' + (o[0] === cfg.intervalMin ? " selected" : "") + ">" + o[1] + "</option>";
       }).join("") + "</select></label>" +
       '<label class="field">Dalle<select id="notify-start">' + hourOptions(cfg.startHour) + "</select></label>" +
-      '<label class="field">Alle<select id="notify-end">' + hourOptions(cfg.endHour) + "</select></label>" +
+      '<label class="field">Alle<select id="notify-end">' + hourOptions(cfg.endHour, true) + "</select></label>" +
       "</div>" +
       '<label class="notify-check"><input type="checkbox" id="notify-smart"' +
       (cfg.smartSkip ? " checked" : "") + "> Salta se ho bevuto da poco (smart)</label>" +
@@ -998,15 +1214,109 @@
       if (cfg.enabled) N.registerPeriodicSync();
       toast("⏰ Frequenza aggiornata.");
     });
+    function windowWarning() {
+      if (cfg.startHour === cfg.endHour)
+        toast("⚠️ Inizio e fine uguali: nessun promemoria in questa fascia.");
+    }
     $("#notify-start", box).addEventListener("change", function (e) {
-      cfg.startHour = Number(e.target.value); changed();
+      cfg.startHour = Number(e.target.value); changed(); windowWarning();
     });
     $("#notify-end", box).addEventListener("change", function (e) {
-      cfg.endHour = Number(e.target.value); changed();
+      cfg.endHour = Number(e.target.value); changed(); windowWarning();
     });
     $("#notify-smart", box).addEventListener("change", function (e) {
       cfg.smartSkip = !!e.target.checked; changed();
     });
+    // Async re-renders (push registration) must not drop keyboard focus;
+    // the on/off button swaps id, so follow it to its replacement.
+    if (activeId) {
+      var restore = $("#" + activeId, box) ||
+        (activeId === "notify-on" ? $("#notify-off", box)
+          : activeId === "notify-off" ? $("#notify-on", box) : null);
+      if (restore) restore.focus({ preventScroll: true });
+    }
+  }
+  /* ---------- bottiglia WaterH (Bluetooth) ---------- */
+  var B = window.CatSipBottle;
+  function renderBottle() {
+    var box = $("#bottle-box");
+    if (!box || !B) return;
+    // Never wipe the MAC field while the user is typing in it.
+    var macInput = $("#bottle-mac", box);
+    if (macInput && document.activeElement === macInput) return;
+    var activeBottleId = box.contains(document.activeElement)
+      ? document.activeElement.id : "";
+    var sel = st.bottle || {}, bs = B.getStatus();
+    var cls = bs.state === "connected" || bs.state === "nearby" ? "ok"
+      : bs.state === "unsupported" || bs.state === "bluetooth-off" ||
+        bs.state === "error" ? "bad" : "warn";
+    var label = bs.message || "Nessuna bottiglia selezionata";
+    var details = [];
+    if (sel.name) details.push("Nome: <b>" + esc(sel.name) + "</b>");
+    if (sel.model) details.push("Modello: <b>" + esc(sel.model) + "</b>");
+    if (sel.battery != null) details.push("Batteria: <b>" + sel.battery + "%</b>");
+    if (sel.lastSeenAt) details.push("Vista: <b>" +
+      new Date(sel.lastSeenAt).toLocaleString("it-IT",
+        { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + "</b>");
+    box.innerHTML =
+      '<div class="notify-status ' + cls + '"><span class="dot"></span>' + esc(label) + "</div>" +
+      (details.length ? '<p class="muted small">' + details.join(" · ") + "</p>" : "") +
+      '<p class="muted small">La prima bottiglia rilevata qui vicino diventa la tua: ' +
+      "poi CatSip la riconosce da sola ogni volta che apri l'app. " +
+      "Il browser chiede un tocco per la prima ricerca, è una sua regola di sicurezza.</p>" +
+      '<div class="row wrap">' +
+      '<button class="btn primary" id="bottle-detect">📡 Rileva bottiglia vicina</button>' +
+      (sel.deviceId ? '<button class="btn ghost" id="bottle-forget">Dimentica bottiglia</button>' : "") +
+      "</div>" +
+      '<button class="btn ghost small-btn" id="bottle-detect-all">Non la vedi? Mostra tutti i dispositivi Bluetooth</button>' +
+      '<label class="field">Indirizzo MAC della bottiglia (facoltativo)' +
+      '<span class="row"><input id="bottle-mac" type="text" inputmode="text" ' +
+      'autocomplete="off" autocapitalize="characters" spellcheck="false" ' +
+      'placeholder="AA:BB:CC:DD:EE:FF" value="' + esc(sel.mac || "") + '">' +
+      '<button class="btn" id="bottle-mac-save">Salva</button></span></label>' +
+      '<p class="muted small">Vuoto finché non lo inserisci tu: lo trovi nell\'app WaterH, ' +
+      "nella pagina della bottiglia. Puoi cambiarlo o cancellarlo quando vuoi. " +
+      "Il Bluetooth del browser non mostra il MAC vero, quindi CatSip non lo inventa.</p>" +
+      (bs.ios
+        ? '<div class="notify-note">📱 <b>iPhone:</b> Safari non supporta il Bluetooth web, ' +
+          "quindi qui la bottiglia non si può rilevare: continua con lo screenshot WaterH 📸, " +
+          "che funziona ovunque.</div>"
+        : "") +
+      (bs.services && bs.services.length
+        ? '<p class="muted small bottle-services">Servizi Bluetooth rilevati: ' +
+          esc(bs.services.join(", ")) + "</p>"
+        : "");
+    $("#bottle-detect", box).addEventListener("click", function () {
+      if (!guard("bottle-detect", 800)) return;
+      B.detect(false).then(function (picked) {
+        if (picked) toast("🍶 Bottiglia selezionata: " + (picked.name || "WaterH"));
+        renderBottle(); syncHeight(false);
+      });
+    });
+    $("#bottle-detect-all", box).addEventListener("click", function () {
+      if (!guard("bottle-detect-all", 800)) return;
+      B.detect(true).then(function (picked) {
+        if (picked) toast("🍶 Dispositivo selezionato: " + (picked.name || "senza nome"));
+        renderBottle(); syncHeight(false);
+      });
+    });
+    var forgetBtn = $("#bottle-forget", box);
+    if (forgetBtn) forgetBtn.addEventListener("click", function () {
+      B.forget(); toast("🍶 Bottiglia dimenticata."); renderBottle(); syncHeight(false);
+    });
+    $("#bottle-mac", box).addEventListener("keydown", function (e) {
+      if (e.key === "Enter") { e.preventDefault(); $("#bottle-mac-save", box).click(); }
+    });
+    $("#bottle-mac-save", box).addEventListener("click", function () {
+      var r = B.setMac($("#bottle-mac", box).value);
+      if (r.error) { toast("⚠️ " + r.error); return; }
+      toast(r.mac ? "✅ MAC salvato: " + r.mac : "MAC cancellato.");
+      renderBottle(); syncHeight(false);
+    });
+    if (activeBottleId) {
+      var restoreB = $("#" + activeBottleId, box);
+      if (restoreB) restoreB.focus({ preventScroll: true });
+    }
   }
   $("#btn-reset").addEventListener("click", function () {
     var m = modal("<h3>Reset dati?</h3><p>Cancella profilo, gatti, punti e progressi su questo dispositivo.</p>" +
@@ -1022,11 +1332,11 @@
     var m = modal(
       '<img src="public/brand/logo.svg" alt="" width="84" height="84">' +
       "<h3>Benvenuto/a in CatSip 🐱💧</h3><p class='muted'>Bevi acqua, colleziona 100 gatti, fai le fusa.</p>" +
-      '<label class="field">Nome<input id="ob-name" type="text" maxlength="30" placeholder="es. Enzo"></label>' +
+      '<label class="field">Nome<input id="ob-name" type="text" maxlength="30" autocomplete="name" placeholder="es. Mario"></label>' +
       '<label class="field">Sesso biologico<select id="ob-sex"><option value="M">Maschio</option><option value="F">Femmina</option><option value="X">Altro / preferisco non dirlo</option></select></label>' +
-      '<div class="row"><label class="field" style="flex:1">Età<input id="ob-age" type="number" min="5" max="110" value="30"></label>' +
-      '<label class="field" style="flex:1">Peso (kg)<input id="ob-weight" type="number" min="25" max="300" value="70"></label>' +
-      '<label class="field" style="flex:1">Altezza (cm)<input id="ob-height" type="number" min="100" max="230" value="175"></label></div>' +
+      '<div class="row"><label class="field" style="flex:1">Età<input id="ob-age" type="number" min="5" max="110" inputmode="numeric" value="30"></label>' +
+      '<label class="field" style="flex:1">Peso (kg)<input id="ob-weight" type="number" min="25" max="300" step="0.1" inputmode="decimal" value="70"></label>' +
+      '<label class="field" style="flex:1">Altezza (cm)<input id="ob-height" type="number" min="100" max="230" inputmode="numeric" value="175"></label></div>' +
       '<p class="muted small" id="ob-goal-preview"></p>' +
       '<button class="btn primary big" id="ob-start" style="width:100%">Inizia a bere 💧</button>', { sticky: true });
     function preview() {
@@ -1046,6 +1356,8 @@
       closeModal(); confetti(); beep(990);
       toast("Ciao " + p.name + "! Obiettivo: " + p.goal + " ml 🎯");
       renderAll();
+      if (pendingInput) { var link = pendingInput; pendingInput = null;
+        setTimeout(function () { confirmDeepLink(link); }, 350); }
     });
   }
   /* ---------- swipe tabs with reactive tab bar (rAF-throttled, transform-only) ---------- */
@@ -1088,8 +1400,19 @@
       return Math.max(-0.4, Math.min(4.4, -m.m41 / w));
     } catch (e) { return pos; }
   }
+  function updatePanelAccess() {
+    // Off-screen panels stay in the DOM for swipe: keep them out of the
+    // tab order / accessibility tree until they become current.
+    panels.forEach(function (panel, i) {
+      panel.inert = i !== current;
+      panel.classList.toggle("panel-current", i === current);
+      if (i !== current) panel.setAttribute("aria-hidden", "true");
+      else panel.removeAttribute("aria-hidden");
+    });
+  }
   function goTo(i) {
     current = Math.max(0, Math.min(4, i));
+    updatePanelAccess();
     setPos(current, true);
     if (st.settings.reducedMotion) syncHeight(false);
   }
@@ -1099,6 +1422,15 @@
       if (i !== current) beep(500);
       goTo(i);
     });
+  });
+  tabbar.addEventListener("keydown", function (e) {
+    var i = tabs.indexOf(document.activeElement);
+    if (i === -1) return;
+    var next = e.key === "ArrowRight" ? Math.min(4, i + 1)
+      : e.key === "ArrowLeft" ? Math.max(0, i - 1)
+      : e.key === "Home" ? 0 : e.key === "End" ? 4 : -1;
+    if (next === -1) return;
+    e.preventDefault(); goTo(next); tabs[next].focus();
   });
   var drag = null, pendingMove = null, moveRaf = 0, suppressClick = false;
   viewport.addEventListener("click", function (e) {
@@ -1175,20 +1507,45 @@
       el.style.transform = "translate3d(" + x + "px," + y + "px,0)";
     });
   }, 3200);
+  /* room decay while the app stays open or returns to foreground */
+  function refreshRoomDecay() { if (S.applyRoomDecay()) { S.save(); renderRoomBars(); } }
+  setInterval(refreshRoomDecay, 15 * 60000);
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) refreshRoomDecay();
+  });
   /* ---------- init ---------- */
   document.body.classList.toggle("reduced-motion", !!st.settings.reducedMotion);
   var hour = new Date().getHours();
   document.body.classList.toggle("night", hour >= 21 || hour < 7);
   checkBadges(false);
-  renderAll(); setPos(0, false);
+  renderAll(); updatePanelAccess(); setPos(0, false);
   requestAnimationFrame(function () { syncHeight(false); });
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { syncHeight(false); });
   if (!st.profile) onboarding();
   if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
-    navigator.serviceWorker.register("sw.js").then(function () {
+    // A new service worker takes over fetches immediately (skipWaiting),
+    // but this page still runs the previous JS until reload: say so
+    // instead of mixing versions silently. First install is not an update.
+    var hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener("controllerchange", function () {
+      if (hadController) toast("✨ CatSip aggiornata: ricarica per la nuova versione.");
+      hadController = true;
+    });
+    navigator.serviceWorker.register("sw.js").then(function (reg) {
       if (st.settings.reminders.enabled) N.registerPeriodicSync();
+      // Installed PWAs can stay open for days: check for updates when
+      // returning to foreground and once an hour.
+      var checkUpdate = function () { reg.update().catch(function () {}); };
+      document.addEventListener("visibilitychange", function () {
+        if (!document.hidden) checkUpdate();
+      });
+      setInterval(checkUpdate, 60 * 60000);
     }).catch(function () {});
   }
+  window.addEventListener("offline", function () {
+    toast("📴 Offline: CatSip continua a funzionare, i dati restano sul telefono.");
+  });
+  window.addEventListener("online", function () { toast("📶 Di nuovo online."); });
   /* promemoria acqua: scheduler + catch-up + azione +250 ml da notifica */
   N.init({
     getSnapshot: notifySnapshot,
@@ -1203,4 +1560,12 @@
     N.subscribePush().then(function () { renderNotify(); });
   // catch-up all'avvio: promemoria maturato mentre l'app era chiusa
   setTimeout(function () { N.checkAndNotify().then(function () { N.schedule(); }); }, 2500);
+  handleIncomingInput();
+  /* bottiglia WaterH: se già selezionata, rilevamento automatico in app */
+  if (B) B.init({
+    getSelection: function () { return st.bottle; },
+    saveSelection: function (sel) { st.bottle = sel; S.save(); },
+    onStatus: function () { renderBottle(); },
+    toast: toast
+  });
 })();

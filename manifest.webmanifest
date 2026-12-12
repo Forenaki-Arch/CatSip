@@ -1,4 +1,5 @@
 {
+  "id": ".",
   "background_color": "#17122b",
   "description": "Idratazione gamificata con 100 gatti da collezionare, gacha co-op e screenshot WaterH OCR.",
   "display": "standalone",
@@ -34,5 +35,23 @@
   "scope": ".",
   "short_name": "CatSip",
   "start_url": ".",
-  "theme_color": "#17122b"
+  "theme_color": "#17122b",
+  "share_target": {
+    "action": "share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url",
+      "files": [
+        {
+          "name": "screenshot",
+          "accept": [
+            "image/*"
+          ]
+        }
+      ]
+    }
+  }
 }

@@ -360,3 +360,61 @@ body{line-height:1.45;-webkit-font-smoothing:antialiased}
   animation:thoughtpop .35s var(--spring)}
 @keyframes thoughtpop{from{transform:scale(.9)}to{transform:scale(1)}}
 @media(max-width:400px){.scan-cat{width:66px}.scan-cat.left{left:-12px}.scan-cat.right{right:-12px}}
+
+/* bottiglia WaterH (Bluetooth) */
+#bottle-box .small-btn{margin-top:8px;font-size:13px;padding:8px 12px;opacity:.85}
+#bottle-mac{text-transform:uppercase;letter-spacing:1px;font-variant-numeric:tabular-nums}
+.bottle-services{word-break:break-all;opacity:.75}
+
+/* guida input iPhone */
+.guide{border:1px solid var(--stroke);border-radius:16px;padding:10px 14px;margin-top:10px;background:rgba(255,255,255,.04)}
+.guide summary{cursor:pointer;font-weight:800;min-height:32px;display:flex;align-items:center}
+.guide-steps{margin:8px 0 4px;padding-left:20px;color:var(--muted);font-size:13px;line-height:1.55}
+.guide-steps li{margin:6px 0}
+.guide code{background:rgba(124,92,255,.18);border:1px solid rgba(157,107,255,.45);border-radius:8px;padding:1px 6px;font-size:12px;word-break:break-all}
+
+/* round 2: keyboard focus everywhere + small-screen topbar */
+.room-cat:focus-visible,.chip-btn:focus-visible,.cat-tab:focus-visible,
+.guide summary:focus-visible,input[type=range]:focus-visible,
+.notify-check input:focus-visible{
+  outline:2px solid var(--aqua);outline-offset:2px;border-radius:12px}
+.guide summary{min-height:44px}
+.room-cat{border-radius:18px}
+@media(max-width:400px){
+  /* 4 wallet pills + brand text overflow ~360px once points hit 5 digits:
+     keep the logo, drop the wordmark, shrink the pills. */
+  .brand>div{display:none}
+  .wallet{margin-left:auto;gap:5px}
+  .wallet span{padding:4px 6px;font-size:11.5px}
+}
+
+/* round 4: performance + contrast (measured, WCAG ratios in NIGHT-LOG) */
+/* Off-tab panels stay in the DOM for swipe: pause their infinite cat/blob
+   animations instead of compositing 5 tabs at once. */
+.panel:not(.panel-current) *, .panel:not(.panel-current) *::before,
+.panel:not(.panel-current) *::after{animation-play-state:paused!important}
+/* will-change only while actually moving: permanent layers cost memory. */
+#track,.tab-ico,.progress>.fill,.room-cat,.water-fill{will-change:auto}
+#viewport.dragging #track{will-change:transform}
+#tabbar.animating .tab-ico{will-change:transform,opacity}
+/* White text on the old violet->sky gradient fell to 1.9:1 at the sky end;
+   violet->blue keeps every point >= 5.1:1. */
+.btn.primary,.cat-tab.sel,.chip-btn.sel{
+  background:linear-gradient(135deg,#6d28d9,#2563eb);color:#fff}
+/* Calendar hit days: dark ink on aqua->sky (9.4:1+) instead of white (1.7:1). */
+.cal-day.hit{background:linear-gradient(135deg,var(--aqua),#4cc9f0);color:#17122b}
+/* Selected tab was only a pill tint: make the label itself read as active. */
+.tab[aria-selected="true"]{color:#fff}
+.tab[aria-selected="true"] .tab-ico{transform:scale(1.12)}
+/* Locked content still has to be readable: soften the dimming. */
+.badge{opacity:.62}.shop-item.locked{opacity:.72}
+/* Respect reduced transparency: solid glass, no backdrop blur cost. */
+@media (prefers-reduced-transparency: reduce){
+  .glass,.modal-back,#tabbar{backdrop-filter:none;-webkit-backdrop-filter:none}
+  .glass{background:rgba(30,23,64,.96)}
+  .modal-back{background:rgba(8,5,20,.92)}
+}
+@media (forced-colors: active){
+  .btn,.chip-btn,.cat-tab,.album-cell,.cal-day{border:1px solid ButtonText}
+  .tab[aria-selected="true"]{outline:2px solid Highlight;outline-offset:-2px}
+}

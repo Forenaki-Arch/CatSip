@@ -13,7 +13,8 @@ module.exports = async function handler(req, res) {
     const sub = P.validateSubscription(body.subscription || { endpoint: body.endpoint, keys: { p256dh: "x".repeat(88), auth: "x".repeat(22) } });
     const endpoint = body.endpoint || (body.subscription && body.subscription.endpoint);
     if (!endpoint) return P.sendJson(res, 400, { ok: false, error: "endpoint-required" });
-    await store.remove(P.recordId(String(endpoint).slice(0, 2048)));
+    try { await store.remove(P.recordId(String(endpoint).slice(0, 2048))); }
+    catch (e) { return P.sendJson(res, 502, { ok: false, error: "storage-unavailable" }); }
     return P.sendJson(res, 200, { ok: true, unsubscribed: true });
   }
   if (req.method !== "POST") return P.sendJson(res, 405, { ok: false, error: "method-not-allowed" });
@@ -28,6 +29,7 @@ module.exports = async function handler(req, res) {
     createdAt: existing ? existing.createdAt || now : now,
     updatedAt: now, failures: 0
   };
-  await store.put(record);
+  try { await store.put(record); }
+  catch (e) { return P.sendJson(res, 502, { ok: false, error: "storage-unavailable" }); }
   P.sendJson(res, 200, { ok: true, id, registered: true });
 };

@@ -32,6 +32,11 @@ e ricevi promemoria anche ad app chiusa — su Android e iPhone.
 - **Aggiornamento rapido** — pulsanti +100/+250/+500 ml, totale manuale e
   **screenshot WaterH**: l'OCR legge solo il numero centrale dei ml bevuti,
   con conferma/correzione prima di applicare.
+- **Bottiglia WaterH vicina (Bluetooth)** — in Avatar → Bottiglia WaterH,
+  "Rileva bottiglia vicina" seleziona la prima bottiglia rilevata; poi
+  CatSip la riconosce e si ricollega da sola quando apri l'app (Android/
+  Chrome; iOS Safari non supporta il Bluetooth web). Campo MAC facoltativo,
+  vuoto finché non lo inserisci tu: il browser non espone il MAC vero.
 - **Punti anti-exploit** — il totale giornaliero si sovrascrive, i punti
   crescono solo con i nuovi ml (10 punti / 100 ml), cap 10.000 ml/giorno.
 - **Traguardi 25/50/75/100%** con confetti; obiettivo completato = +1 token.
@@ -108,8 +113,10 @@ git clone https://github.com/Forenaki-Arch/CatSip.git && cd CatSip
 python3 -m http.server 8000
 #    → http://localhost:8000
 
-# 3) Test backend push (nessuna rete, store in-memory)
+# 3) Test (nessuna rete: push, logica, contratto DOM, service worker)
 npm install && npm test
+# OCR sugli screenshot WaterH reali:
+npm run test:ocr
 ```
 
 ## ☁️ Deploy su Vercel
@@ -172,6 +179,30 @@ attivo lo scheduler locale cede il passo ad app nascosta: niente doppioni.
   🔔 Promemoria acqua → **Attiva** → consenti. Su iOS le notifiche web
   esistono solo dall'app installata.
 
+
+## 🍎 Input acqua su iPhone (e condivisione Android)
+
+Su iPhone una web app non può leggere **Apple Salute** (HealthKit è solo
+per app native) né usare il Bluetooth web, e non appare nel menu di
+condivisione. La via che funziona oggi è **Comandi rapidi**:
+
+1. Comando **"Aggiorna CatSip"**: *Apri app → WaterH*, screenshot, poi
+   *Ottieni ultimi screenshot → Estrai testo dall'immagine → Trova testo*
+   per isolare il totale del giorno.
+2. *URL* → `https://catsip-forenaki-archs-projects.vercel.app/?ml=<totale>&source=shortcut`
+   → *Apri URL*.
+3. CatSip mostra sempre una **conferma** col totale rilevato (modificabile):
+   niente viene salvato in silenzio, punti solo per i nuovi ml.
+
+Il Comando si può avviare da **tag NFC** (vicino a borraccia/frigo),
+**Back Tap**, **pulsante Azione** o automazioni a orario. Guida passo-passo
+in app: Avatar → 🍎 Input automatico iPhone.
+
+Su **Android/Chrome** CatSip è anche una **share target**: condividi uno
+screenshot WaterH verso CatSip e parte subito l'OCR con conferma.
+Widget, Live Activity e lettura Salute richiederebbero una versione
+nativa (wrapper Capacitor + App Store): in roadmap, non nella PWA.
+
 ## 📁 Struttura del progetto
 
 ```
@@ -192,8 +223,11 @@ CatSip/
 │       ├── state.js            # stato, obiettivo stagionale, punti
 │       ├── ocr.js              # OCR screenshot WaterH
 │       ├── notify.js           # promemoria: permessi, scheduler, push client
+│       ├── bottle.js           # rilevamento bottiglia WaterH (Web Bluetooth)
+│       ├── input.js            # deep link ?ml=, Comandi rapidi, condivisione
 │       └── app.js              # UI: schede, stanza, gacha, shop, studio
-├── tests/push.test.js          # test backend push (npm test)
+├── tests/                      # push · logic · dom-contract · sw-notify (npm test)
+│                               # ocr.test.js: screenshot WaterH reali (npm run test:ocr)
 └── public/
     ├── brand/logo.svg          # logo gatto-goccia
     └── icons/                  # icone PWA + badge notifica

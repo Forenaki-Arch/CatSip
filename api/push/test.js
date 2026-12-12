@@ -11,7 +11,9 @@ module.exports = async function handler(req, res) {
     return P.sendJson(res, 429, { ok: false, error: "rate-limited" });
   const body = await P.readBody(req);
   if (!body || !body.endpoint) return P.sendJson(res, 400, { ok: false, error: "endpoint-required" });
-  const record = await store.get(P.recordId(String(body.endpoint).slice(0, 2048)));
+  let record;
+  try { record = await store.get(P.recordId(String(body.endpoint).slice(0, 2048))); }
+  catch (e) { return P.sendJson(res, 502, { ok: false, error: "storage-unavailable" }); }
   if (!record) return P.sendJson(res, 404, { ok: false, error: "not-registered" });
   // web-push v4 is ESM-only (named exports, no default): dynamic import.
   const webpush = await import("web-push");

@@ -7,7 +7,7 @@
     "node": ">=18"
   },
   "scripts": {
-    "test": "node tests/push.test.js",
+    "test": "node tests/push.test.js && node tests/logic.test.js && node tests/dom-contract.test.js && node tests/sw-notify.test.js && node tests/final-review.test.js",
     "dev": "python3 -m http.server 8000",
     "test:ocr": "node tests/ocr.test.js"
   },
